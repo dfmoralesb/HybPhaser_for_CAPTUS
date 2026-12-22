@@ -9,7 +9,7 @@ This fork adds:
 - A config option, `split_phased_read_pairs`, so phased reads can go back through Captus.
 
 > [!IMPORTANT]
-> **SNP values from this fork are lower than from the original HybPhaser.** The original HybPhaser has a bug in `1a_count_snps.R`: it counts each W (the ambiguity code for A or T) as three SNPs instead of one. This fork fixes the bug. For the same data, SNP proportions are therefore lower (by 14–17% on our test data), and so is allele divergence (by 12–19% per sample). Locus heterozygosity does not change. Do not compare these values, or thresholds chosen from them, between results of the two versions. On 22 December 2026, the bug was still in the latest version of the original HybPhaser (commit `e3961b1`). See [fix 1 in FIXES.md](FIXES.md#1-snp-counting-1a_count_snpsr).
+> **SNP values from this fork are lower than from the original HybPhaser.** The original HybPhaser has a bug in `1a_count_snps.R`: it counts each W (the ambiguity code for A or T) as three SNPs instead of one. This fork fixes the bug. For the same data, SNP proportions are therefore lower, and so is allele divergence: on HybPiper's test dataset with synthetic hybrids (see [Tests](FIXES.md#tests)), by 14–17% over all samples and loci, and by 11–19% per sample. Locus heterozygosity does not change. Do not compare these values, or thresholds chosen from them, between results of the two versions. On 22 December 2026, the bug was still in the latest version of the original HybPhaser (commit `e3961b1`). See [fix 1 in FIXES.md](FIXES.md#1-snp-counting-1a_count_snpsr).
 
 HybPiper users can use this fork as before: give the HybPiper folder to `1_generate_consensus_sequences.sh` with `-p` and skip the Captus and converter steps below. The original HybPhaser README, which explains each part in detail, is [further below](#hybphaser).
 
@@ -80,7 +80,7 @@ my_project/
 └── 09_merged/              HybPhaser Part 4
 ```
 
-The sample names in the examples are from the test data of this fork.
+The sample names in the examples are from the test data of this fork: HybPiper's test dataset with synthetic hybrids (see [Tests](FIXES.md#tests)).
 
 **Input names.** Captus takes the sample name from the text before `_R1` in the read file names, so `BAL01_R1.fq.gz` and `BAL01_R2.fq.gz` are sample `BAL01`. Target names must have the form `Taxon-locus` (for example `Artocarpus-gene001`): Captus and HybPhaser both take the locus name from the text after the last `-`.
 

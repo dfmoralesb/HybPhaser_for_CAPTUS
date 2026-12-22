@@ -11,7 +11,7 @@ grep -n "FIX (captus adaptation)" *.R *.sh
 
 Each problem below was reproduced with the unmodified scripts of the original HybPhaser and checked as fixed on the same input. Most of them also affect HybPiper input, so they matter for HybPiper users too.
 
-**Results change.** Because of fix 1, SNP proportions from this fork are lower than from the original HybPhaser for the same data (by 14–17% on the test data), and so is allele divergence (by 12–19% per sample). Locus heterozygosity does not change. Values, and thresholds chosen from them, cannot be compared directly between results of the two versions.
+**Results change.** Because of fix 1, SNP proportions from this fork are lower than from the original HybPhaser for the same data (by 14–17% on the test data, see [Tests](#tests)), and so is allele divergence (by 11–19% per sample). Locus heterozygosity does not change. Values, and thresholds chosen from them, cannot be compared directly between results of the two versions.
 
 ## Summary
 
@@ -38,7 +38,7 @@ This fork also adds one option, which is not a fix: `split_phased_read_pairs` in
 
 **Problem.** `read.fasta()` from seqinr returns sequences in lower case. So `gsub("N", ...)` never matched, and Ns were counted as sequence length. Also, lower-case `w` was in both groups of ambiguity codes, so each W (A/T) site counted 1 + 2 = 3 times instead of once.
 
-**Effect.** SNP proportions were too high because of W: by 14–17% overall on the test data, and by 12–19% per sample for allele divergence. Counting Ns as sequence had the opposite effect (proportions too low), but changed values by less than 1% on the test data.
+**Effect.** SNP proportions were too high because of W. On the test data (see [Tests](#tests)), the fix lowered SNP proportions over all samples and loci by 14–17%, and allele divergence by 11–19% per sample, in normal and `-i` mode, on Captus and on HybPiper input. Counting Ns as sequence had the opposite effect (proportions too low), but changed values by less than 1% on the test data.
 
 **Change.**
 
@@ -190,7 +190,7 @@ sed -i "/-$GENE\$/! s/^\(>.*\)$/\1-$GENE/" $f
 
 ## Tests
 
-The tests used HybPiper's test dataset (13 loci). Synthetic 1:1 hybrids were made by mixing reads of two samples (1.1–13.6% divergent); each parent was also run alone at the same depth.
+The original HybPhaser has no test dataset of its own, so the tests used HybPiper's test dataset: reads of 9 *Artocarpus* samples and a target file of 13 loci. Six of the samples were used (EG30, MWL2, NZ281, NZ728, NZ866 and NZ911): for each, 1,800 read pairs were drawn at random from the pairs that HybPiper assigned to a locus. Five synthetic 1:1 hybrids were made by combining 1,800 pairs from each of two of these samples (parents 1.1–13.6% divergent). Each parent was also run alone, as a sample of its own.
 
 - **Read assignment:** a separate `samtools`-based recomputation of the converter's rule gave identical results on 3 samples. 97% of the read pairs HybPiper assigns to each locus are also assigned by the converter, which adds 0.6% of its own.
 - **Full Captus workflow:** run from raw reads (clean, assemble, extract), the converter found Captus's cleaned reads by name, and assigned the same pairs as a run on raw reads to within 1%. `-m DNA` gave values close to `-m NUC`.
