@@ -45,8 +45,11 @@ if(intronerated_contig=="yes"){
 # function for counting ambiguities
 seq_stats <- function(file){
   fasta <- read.fasta(file, as.string=TRUE, set.attributes = FALSE )
-  seq <- gsub("N|[?]|-","",fasta[[1]])
-  c(round(str_length(seq),0),(str_count(seq,"Y|K|R|S|M|y|k|r|s|m|w") + str_count(seq,"W|D|H|B|V|w|d|h|b|v")*2) )
+  # FIX (captus adaptation): read.fasta() returns lower case, so "N" never matched and Ns counted as
+  # sequence length; and "w" was in both groups, so each W (A/T) site counted 3 times instead of once.
+  # Two-allele codes (RYKMSW) count 1 SNP, three-allele codes (BDHV) count 2.
+  seq <- gsub("N|n|[?]|-","",fasta[[1]])
+  c(round(str_length(seq),0),(str_count(seq,"[RYKMSWrykmsw]") + str_count(seq,"[BDHVbdhv]")*2) )
 }
 
 # generate empty tables for SNPS and sequence length

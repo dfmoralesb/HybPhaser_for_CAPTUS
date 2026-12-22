@@ -97,16 +97,18 @@ if(Sys.info()['sysname']=="Linux"){
     } 
   }  
 } else {
+  # FIX (captus adaptation): non-Linux branch: "_contig.fasta" file names, as in the Linux branch and the code below
+  # (with "_contigs.fasta" it stopped when sequences had to be removed); anchored patterns ("4471" must not match "14471.fasta")
   if(intronerated_contig=="yes"){
     for(locus in targets_name){
       #list all fasta files from that locus for all samples
-      fasta_files <- list.files(path=file.path(path_to_output_folder,"01_data/"), pattern=paste(locus,"_intronerated.fasta",sep=""), recursive=TRUE, full.names = TRUE)
+      fasta_files <- list.files(path=file.path(path_to_output_folder,"01_data/"), pattern=paste("^",locus,"_intronerated\\.fasta$",sep=""), recursive=TRUE, full.names = TRUE)
       #select consensus/contig files
       consensus_files <- grep("consensus",fasta_files,value = TRUE)
       contigs_files <- grep("contigs",fasta_files,value = TRUE)
       #define output files
       output_file_consensus <- file.path(folder4seq_consensus_loci,paste(locus,"_intronerated_consensus.fasta",sep=""))
-      output_file_contigs <- file.path(folder4seq_contig_loci,paste(locus,"_intronerated_contigs.fasta",sep=""))
+      output_file_contigs <- file.path(folder4seq_contig_loci,paste(locus,"_intronerated_contig.fasta",sep=""))
       #generate output files
       file.create(output_file_consensus, overwrite=TRUE)
       file.create(output_file_contigs, overwrite=TRUE)
@@ -123,13 +125,13 @@ if(Sys.info()['sysname']=="Linux"){
   } else {
     for(locus in targets_name){
       #list all fasta files from that locus for all samples
-      fasta_files <- list.files(path=file.path(path_to_output_folder,"01_data/"), pattern=paste(locus,".fasta",sep=""), recursive=TRUE, full.names = TRUE)
+      fasta_files <- list.files(path=file.path(path_to_output_folder,"01_data/"), pattern=paste("^",locus,"\\.fasta$",sep=""), recursive=TRUE, full.names = TRUE)
       #select consensus/contig files
       consensus_files <- grep("consensus",fasta_files,value = TRUE)
       contigs_files <- grep("contigs",fasta_files,value = TRUE)
       #define output files
       output_file_consensus <- file.path(folder4seq_consensus_loci,paste(locus,"_consensus.fasta",sep=""))
-      output_file_contigs <- file.path(folder4seq_contig_loci,paste(locus,"_contigs.fasta",sep=""))
+      output_file_contigs <- file.path(folder4seq_contig_loci,paste(locus,"_contig.fasta",sep=""))
       #generate output files
       file.create(output_file_consensus, overwrite=TRUE)
       file.create(output_file_contigs, overwrite=TRUE)
@@ -149,7 +151,8 @@ if(Sys.info()['sysname']=="Linux"){
 
 # changing interleaved HybPiper files to non-interleaved fasta files
 for(file in list.files(folder4seq_contig_loci, full.names = T)){
-  file <- list.files(folder4seq_contig_loci, full.names = T)[3]
+  # FIX (captus adaptation): removed 'file <- list.files(...)[3]', which converted only the third file.
+  # The others stayed wrapped, and removing samples below (header + 1 line) then joined sequences.
   lines <- readLines(file)
   conx <- file(file)
   writeLines(str_split(paste(gsub("(>.*)",":\\1:",lines),collapse =""), pattern = ":")[[1]][-1], conx)
@@ -234,8 +237,11 @@ if(length(outsamples_missing) > 0 ){
 for(locus in rownames(tab_snps_cl2b)){
   if(!(locus %in% names(failed_loci))){
   
-    if(length(grep(paste("\\b",locus,"\\b",sep=""),outloci_para_each)) >0 ){
-      samples_to_remove <- c(samples_to_remove_4all, names(outloci_para_each[grep(paste("\\b",locus,"\\b",sep=""),outloci_para_each)]))
+    # FIX (captus adaptation): look the locus up in the names of each sample's outliers; grep on the
+    # list searched the deparsed values, which hold no names when a sample has one outlier
+    samples_with_locus_outlier <- names(outloci_para_each)[vapply(outloci_para_each, function(x) locus %in% names(x), logical(1))]
+    if(length(samples_with_locus_outlier) >0 ){
+      samples_to_remove <- c(samples_to_remove_4all, samples_with_locus_outlier)
     } else {
       samples_to_remove <- samples_to_remove_4all
     }
@@ -299,6 +305,7 @@ if(Sys.info()['sysname']=="Linux"){
     }
   }  
 } else {
+  # FIX (captus adaptation): non-Linux branch: "_contig.fasta" file names, as in the Linux branch and the code below
   if(intronerated_contig=="yes"){
     for(sample in samples){
       #list all fasta files from the sample for all loci
@@ -306,7 +313,7 @@ if(Sys.info()['sysname']=="Linux"){
       contigs_files_samples <- list.files(path=file.path(path_to_output_folder,"01_data/",sample,"/intronerated_contigs/"),pattern="*.fasta", full.names = TRUE)
       #define output files
       output_file_consensus_samples <- file.path(folder4seq_consensus_samples,paste(sample,"_intronerated_consensus.fasta",sep=""))          
-      output_file_contigs_samples <- file.path(folder4seq_contig_samples,paste(sample,"_intronerated_contigs.fasta",sep=""))          
+      output_file_contigs_samples <- file.path(folder4seq_contig_samples,paste(sample,"_intronerated_contig.fasta",sep=""))          
       #create output files
       file.create(output_file_consensus_samples, overwrite=TRUE)
       file.create(output_file_contigs_samples, overwrite=TRUE)
@@ -322,7 +329,7 @@ if(Sys.info()['sysname']=="Linux"){
       contigs_files_samples <- list.files(path=file.path(path_to_output_folder,"01_data/",sample,"/contigs/"),pattern="*.fasta", full.names = TRUE)
       #define output files
       output_file_consensus_samples <- file.path(folder4seq_consensus_samples,paste(sample,"_consensus.fasta",sep=""))          
-      output_file_contigs_samples <- file.path(folder4seq_contig_samples,paste(sample,"_contigs.fasta",sep=""))          
+      output_file_contigs_samples <- file.path(folder4seq_contig_samples,paste(sample,"_contig.fasta",sep=""))          
       #create output files
       file.create(output_file_consensus_samples, overwrite=TRUE)
       file.create(output_file_contigs_samples, overwrite=TRUE)
@@ -359,8 +366,10 @@ if(length(outsamples_missing)==0){
   samples_files_to_remove_consensus=""
   samples_files_to_remove_contig=""
 } else {
-  samples_files_to_remove_consensus <- sample_files_consensus[which(gsub(".*/(.*)_consensus.fasta","\\1",sample_files_consensus) %in% outsamples_missing)]
-  samples_files_to_remove_contig <- sample_files_contig[which(gsub(".*/(.*)_contigs.fasta","\\1",sample_files_contig) %in% outsamples_missing)]
+  # FIX (captus adaptation): also match "_intronerated_" file names and "_contig.fasta" (the Linux name), so the
+  # per-sample files of removed samples are deleted (contig files were never deleted, consensus files not with -i)
+  samples_files_to_remove_consensus <- sample_files_consensus[which(gsub("(_intronerated)?_consensus.fasta$","",basename(sample_files_consensus)) %in% outsamples_missing)]
+  samples_files_to_remove_contig <- sample_files_contig[which(gsub("(_intronerated)?_contigs?.fasta$","",basename(sample_files_contig)) %in% outsamples_missing)]
 
   file.remove(samples_files_to_remove_consensus)
   file.remove(samples_files_to_remove_contig)

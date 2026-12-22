@@ -74,6 +74,16 @@ if(path_to_bbmap_executables == ""){
 
 phasing_command <- vector()
 
+# FIX (captus adaptation): each sample gets its own BBSplit index folder, deleted after the run. With one
+# shared ./ref folder, BBMap (e.g. 40.07) stops at the second sample when its references differ.
+index_folder <- file.path(path_to_phasing_folder, "bbsplit_index", prep_phasing[,1])
+index_text <- paste(" path=", index_folder, sep="")
+index_cleanup <- paste(" && rm -r", index_folder)
+
+# FIX (captus adaptation): optionally write phased read pairs as _R1/_R2 files, which Captus needs
+if(!exists("split_phased_read_pairs")) {split_phased_read_pairs <- "no"}
+if(split_phased_read_pairs == "yes") {phased_name <- "_to_%_R#.fastq.gz"} else {phased_name <- "_to_%.fastq"}
+
 if(read_type_4phasing == "paired-end"){
   
   for(i in 1:length(rownames(prep_phasing))){
@@ -81,7 +91,7 @@ if(read_type_4phasing == "paired-end"){
     read_file_1 <- reads[match(paste(prep_phasing[i,1],ID_read_pair1,sep=""),gsub(".*/","",reads))]
     read_file_2 <- reads[match(paste(prep_phasing[i,1],ID_read_pair2,sep=""),gsub(".*/","",reads))]
     
-    phasing_command[i] <- paste(bbsplit_sh," ambiguous=all ambiguous2=all", threadtext," ",ref_command[i], " in=",read_file_1," in2=",read_file_2," basename=",folder_for_phased_reads,"/",prep_phasing[i,1],"_to_%.fastq", " refstats=",folder_for_phasing_stats,"/",prep_phasing[i,1],"_phasing-stats.txt", pXmx, sep="")
+    phasing_command[i] <- paste(bbsplit_sh," ambiguous=all ambiguous2=all", threadtext," ",ref_command[i], " in=",read_file_1," in2=",read_file_2," basename=",folder_for_phased_reads,"/",prep_phasing[i,1],phased_name, " refstats=",folder_for_phasing_stats,"/",prep_phasing[i,1],"_phasing-stats.txt", pXmx, index_text[i], index_cleanup[i], sep="")
     
   }  
 
@@ -93,7 +103,7 @@ if(read_type_4phasing == "paired-end"){
     
     if(length(read_file)>1) { print("ERROR: multiple single end reads are selected!")}
     
-    phasing_command[i] <- paste(bbsplit_sh," ambiguous=all ambiguous2=all",threadtext," ",ref_command[i], " in=",read_file, " basename=",folder_for_phased_reads,"/",prep_phasing[i,1],"_to_%.fastq", " refstats=",folder_for_phasing_stats,"/",prep_phasing[i,1],"_phasing-stats.txt", pXmx, sep="")
+    phasing_command[i] <- paste(bbsplit_sh," ambiguous=all ambiguous2=all",threadtext," ",ref_command[i], " in=",read_file, " basename=",folder_for_phased_reads,"/",prep_phasing[i,1],"_to_%.fastq", " refstats=",folder_for_phasing_stats,"/",prep_phasing[i,1],"_phasing-stats.txt", pXmx, index_text[i], index_cleanup[i], sep="")
     
   }    
 

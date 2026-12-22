@@ -70,6 +70,7 @@ path_to_bbmap_executables = ""
 no_of_threads_phasing = "auto" 
 java_memory_usage_phasing = ""    # e.g. 2G (for 2GB) needed when java -Xmx error comes up. should be max. 85% of physical memory
 run_bash_script_in_R = "no"      
+split_phased_read_pairs = "no"    # "yes" writes paired-end phased reads as _R1/_R2.fastq.gz files (needed to run Captus on them); "no" writes one interleaved .fastq per reference (for HybPiper)
 
 
 

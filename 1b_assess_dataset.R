@@ -284,11 +284,14 @@ if(remove_outlier_loci_for_each_sample == "yes" ){
   threshold_para_each <- outloci_para_each
   for(i in 1:length(colnames(tab_snps_cl2a))){
     threshold_i <- 1.5*IQR(tab_snps_cl2a_nozero[,i], na.rm = TRUE ) + quantile(tab_snps_cl2a_nozero[,i] , na.rm = TRUE)[[4]]
-    outlier_loci_i <- tab_snps_cl2a_nozero[which(tab_snps_cl2a_nozero[,i] > threshold_i),i]
+    # FIX (captus adaptation): keep locus names even when a sample has a single outlier (they were
+    # dropped), and match loci by name (values were matched to row names, so outliers stayed in the table)
+    outlier_rows_i <- which(tab_snps_cl2a_nozero[,i] > threshold_i)
+    outlier_loci_i <- setNames(tab_snps_cl2a_nozero[outlier_rows_i,i], rownames(tab_snps_cl2a_nozero)[outlier_rows_i])
     outloci_para_each[i] <- list(outlier_loci_i)
     threshold_para_each[i] <- threshold_i
     
-    tab_snps_cl2b[which(rownames(tab_snps_cl2a) %in% outlier_loci_i),i] <- NA
+    tab_snps_cl2b[which(rownames(tab_snps_cl2a) %in% names(outlier_loci_i)),i] <- NA
     tab_snps_cl2b_nozero[which(rownames(tab_snps_cl2b_nozero) %in% names(outlier_loci_i)),i] <- NA
     
     outliers_color <- "red"
@@ -407,8 +410,10 @@ for(i in 1:length(colnames(tab_snps_cl2b))){
   tab_het_ad$bpoftarget[i] <- round(sum(tab_length_cl2b[,i], na.rm = T)/targets_length_cl2b,3)*100
   tab_het_ad$paralogs_all[i] <- length(outloci_para_all)
   tab_het_ad$paralogs_each[i] <- length(outloci_para_each[[i]])
-  tab_het_ad$nloci[i] <- nloci_cl1-length(outloci_para_all)-length(which(is.na(tab_snps_cl2b[,i])))-length(outloci_para_each[[i]])
-  tab_het_ad$allele_divergence[i] <- 100*round(sum(tab_length_cl2b[,i] * tab_snps_cl2b[,i], na.rm = T) / sum(tab_length_cl2b[,i], na.rm = T),5)
+  # FIX (captus adaptation): per-sample outliers are now NA in tab_snps_cl2b (see above), so they are not
+  # subtracted a second time, and their length is left out of the allele divergence denominator
+  tab_het_ad$nloci[i] <- nloci_cl1-length(outloci_para_all)-length(which(is.na(tab_snps_cl2b[,i])))
+  tab_het_ad$allele_divergence[i] <- 100*round(sum(tab_length_cl2b[,i] * tab_snps_cl2b[,i], na.rm = T) / sum(tab_length_cl2b[!is.na(tab_snps_cl2b[,i]),i], na.rm = T),5)
   tab_het_ad$locus_heterozygosity[i] <- 100*round(1 - length(which(tab_snps_cl2b[,i]==0))/ (nloci_cl2-length(which(is.na(tab_snps_cl2b[,i])))),4)
   tab_het_ad$'loci with >0.5% SNPs'[i] <- 100*round(1 - length(which(tab_snps_cl2b[,i]<0.005))/ (nloci_cl2-length(which(is.na(tab_snps_cl2b[,i])))),4)
   tab_het_ad$'loci with >1% SNPs'[i] <- 100*round(1 - length(which(tab_snps_cl2b[,i]<0.01))/ (nloci_cl2-length(which(is.na(tab_snps_cl2b[,i])))),4)

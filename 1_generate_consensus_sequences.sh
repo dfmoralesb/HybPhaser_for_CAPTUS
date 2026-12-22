@@ -129,6 +129,20 @@ else
 
 fi
 
+# FIX (captus adaptation): errors of the tools below are sent to /dev/null, so a tool that does not run
+# (e.g. a bcftools with a missing library) gave empty consensus files without any message. Check first.
+if [ "$BBMAP" = "TRUE" ]; then MAPPER="bbmap.sh"; else MAPPER="bwa"; fi
+for TOOL in $MAPPER samtools bcftools; do
+	if ! command -v $TOOL > /dev/null 2>&1; then
+		echo "ERROR: $TOOL not found in PATH" >&2; exit 1
+	fi
+done
+for TOOL in samtools bcftools; do
+	if ! $TOOL --version > /dev/null 2>&1; then
+		echo "ERROR: $TOOL is in PATH but does not run:" >&2; $TOOL --version 2>&1 | head -3 >&2; exit 1
+	fi
+done
+
 
 for SAMPLE in $SAMPLES
 do
@@ -186,6 +200,13 @@ do
 			for f in $OUTDIR/$SAMPLE/intronerated_contigs/*.*
 			do
 				sed -i "s/ .*//" $f
+				# FIX (captus adaptation): add the gene name (">sample-gene") as for normal contigs.
+				# HybPiper 2 supercontigs are named ">sample" only, so 1c could not remove loci
+				# from the per-sample sequence lists in intronerated mode.
+				FILE=${f/*\/intronerated_contigs\//}
+				GENE=${FILE/_supercontig.fasta/}
+				GENE=${GENE/_intronerated.fasta/}
+				sed -i "/-$GENE\$/! s/^\(>.*\)$/\1-$GENE/" $f
 				awk '{if(NR==1) {print $0} else {if($0 ~ /^>/) {print "\n"$0} else {printf $0}}}' "$f" > "${f/_supercontig/_intronerated}"
 				rm "$f" -f
 				echo "" >> "${f/_supercontig/_intronerated}"
