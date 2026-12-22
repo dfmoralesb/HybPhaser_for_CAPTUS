@@ -116,4 +116,4 @@ These tests are best cases: few loci, equal parental dosage, and the true parent
 
 ---
 
-Done with the help of Claude Opus 5.5 Extra (Anthropic).
+New scripts were edited/improved/written with help of Claude Opus 5.5 Extra (Anthropic).
