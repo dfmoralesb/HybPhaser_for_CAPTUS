@@ -322,6 +322,16 @@ Using all copies matters. When the two parental alleles of a hybrid are assemble
 
 **Supercontig.** HybPiper builds its supercontigs from whole SPAdes contigs (flanks included, joined with 10 Ns), so they correspond to Captus's flanked genes. Use `--intron_seq unflanked` for `NUC_genes.fna`.
 
+### Troubleshooting
+
+**The converter says `SKIPPED, no SAMPLE_R1 reads in 01_clean_reads`.** No read file for that sample matches `SAMPLE_R1.` or `SAMPLE_R1_` in the `-r` folder. Check that `-r` is the folder Captus assembled from and that the sample names match.
+
+**The converter says `SKIPPED, ... not found`.** The sample's Captus extraction lacks a file that the converter reads (for example `NUC_coding_NT.fna`). Check that `extract` finished for that sample, and that `-m` matches the markers you extracted (`-m DNA` reads `04_misc_DNA/`). After a Captus update, it can also mean that Captus renamed its output files.
+
+**The converter says `WARNING, N Captus loci are not in the target file`.** HybPhaser takes the locus name from the text after the last `-` in each target name, so those loci are ignored. Check the target names (see [Input names](#walkthrough)).
+
+**The converter says `WARNING: no Captus extraction for N sample(s)`.** A name in the namelist or in `-s` has no `SAMPLE__captus-ext` folder in `-e`.
+
 ## Fixes and tests
 
 This fork fixes ten problems in the original HybPhaser. In short:
