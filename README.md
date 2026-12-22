@@ -353,7 +353,7 @@ If you use this fork, please cite HybPhaser and Captus:
 
 ---
 
-New scripts were edited/improved/written with help of Claude Opus 5.5 Extra (Anthropic).
+Scripts and documentation written with help from Claude Opus 5.5 (Anthropic).
 
 ---
 
