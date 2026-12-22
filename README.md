@@ -13,7 +13,7 @@ This fork adds:
 
 HybPiper users can use this fork as before: give the HybPiper folder to `1_generate_consensus_sequences.sh` with `-p` and skip the Captus and converter steps below. The original HybPhaser README, which explains each part in detail, is [further below](#hybphaser).
 
-**Contents:** [Overview](#overview) · [Installation](#installation) · [Walkthrough](#walkthrough) · [Converter reference](#converter-reference) · [Troubleshooting](#troubleshooting) · [Fixes and tests](#fixes-and-tests) · [Citation](#citation)
+**Contents:** [Overview](#overview) · [Installation](#installation) · [Walkthrough](#walkthrough) · [Converter reference](#converter-reference) · [Fixes and tests](#fixes-and-tests) · [Citation](#citation)
 
 ## Overview
 
@@ -48,7 +48,7 @@ About the versions:
 - Captus 1.6.6 cannot use salmon 2: `assemble` then skips contig depth estimation without stopping, and the assemblies change. Captus has fixed this on GitHub, but on 22 December 2026 the fix was not yet in a release. This fork never runs salmon itself, and it was also tested with Captus from GitHub and salmon 2.14.0, so salmon 2 can be used once a Captus release supports it.
 - `"bcftools>=1.20"` is for HybPhaser: without it, conda installed bcftools 1.5, which does not run (missing `libcrypto.so.1.0.0`).
 
-The shell scripts need GNU `sed` and bash 4.3 or later, as in the original HybPhaser, so run them on Linux. The R scripts and the converter (Python 3.6 or later) should also work on macOS, but everything was tested on Linux only (the macOS code in `1c` was tested by simulating macOS).
+The shell scripts need GNU `sed` and bash 4.3 or later, as in the original HybPhaser, so run them on Linux. The R scripts and the converter (Python 3.6 or later) should also work on macOS, but everything was tested on Linux only.
 
 <details>
 <summary>Tested versions</summary>
@@ -86,13 +86,13 @@ The sample names in the examples are from the test data of this fork: HybPiper's
 
 ### 1. Captus
 
+Run Captus `clean`, `assemble` and `extract` with the settings that suit your data (see the [Captus documentation](https://edgardomortiz.github.io/captus.docs/)). The one setting that matters here is `--max_paralogs -1` in `extract` (Captus's default), which keeps all copies of each locus: the converter uses every copy to sort the reads (see [How reads are assigned](#how-reads-are-assigned)). For example, with all other settings at Captus's defaults and the folder names used in the rest of this walkthrough:
+
 ```bash
 captus_assembly clean    -r raw_reads      -o 01_clean_reads
 captus_assembly assemble -r 01_clean_reads -o 02_assemblies
-captus_assembly extract  -a 02_assemblies  -o 03_extractions -n targets.fasta
+captus_assembly extract  -a 02_assemblies  -o 03_extractions -n targets.fasta --max_paralogs -1
 ```
-
-Keep `extract`'s default `--max_paralogs -1`, which keeps all copies of each locus: the converter uses every copy to sort reads (see [How reads are assigned](#how-reads-are-assigned)). Other Captus options (threads, memory, other marker types) are described in the [Captus documentation](https://edgardomortiz.github.io/captus.docs/).
 
 ### 2. Converter
 
@@ -220,11 +220,11 @@ The phased reads are in `07_phasing/phased_reads/`, named `SAMPLE_to_REF_R1.fast
 
 ### 6. Phased samples through Captus and Part 1
 
-The phased reads are processed like the normal samples, minus the cleaning (they are already clean). Captus names each phased sample `SAMPLE_to_REF`.
+The phased reads are processed like the normal samples, minus the cleaning (they are already clean). Use the same Captus settings as in step 1, again with `--max_paralogs -1`. Captus names each phased sample `SAMPLE_to_REF`.
 
 ```bash
 captus_assembly assemble -r 07_phasing/phased_reads -o 08_phased/02_assemblies
-captus_assembly extract  -a 08_phased/02_assemblies -o 08_phased/03_extractions -n targets.fasta
+captus_assembly extract  -a 08_phased/02_assemblies -o 08_phased/03_extractions -n targets.fasta --max_paralogs -1
 python $HP/captus_to_hybphaser.py -e 08_phased/03_extractions -r 07_phasing/phased_reads -o 08_phased/04_captus4hybphaser --targets targets.fasta -t 4
 bash $HP/1_generate_consensus_sequences.sh -i -p 08_phased/04_captus4hybphaser -n 08_phased/04_captus4hybphaser/namelist.txt -o 08_phased/05_hybphaser -t 4
 cp config.txt config_phased.txt
@@ -321,34 +321,6 @@ HybPiper sorts reads into loci before assembling, but Captus assembles all reads
 Using all copies matters. When the two parental alleles of a hybrid are assembled as separate copies, each read maps best to its own copy. Keeping only the reads that map best to `__00` then hides the heterozygosity. In tests, the most divergent synthetic hybrids looked like non-hybrids that way.
 
 **Supercontig.** HybPiper builds its supercontigs from whole SPAdes contigs (flanks included, joined with 10 Ns), so they correspond to Captus's flanked genes. Use `--intron_seq unflanked` for `NUC_genes.fna`.
-
-## Troubleshooting
-
-**`captus_assembly clean` stops with `FileNotFoundError: ... .stdout1.log`.** BBDuk from BBMap 40.07 rejects an argument Captus passes. Install BBMap 39.26 (`conda install -n hybphaser_captus -c bioconda -c conda-forge bbmap=39.26`).
-
-**`captus_assembly clean` ends with `KeyError: 'after'` while generating the QC report.** FastQC is missing, and Falco 2 failed in its place. The cleaned reads are complete, so you can go on. To get the report, install FastQC (`conda install -n hybphaser_captus -c bioconda -c conda-forge fastqc`).
-
-**The `assemble` log says `FAILED depth estimation (Salmon output not found)` for every sample.** Captus 1.6.6 cannot run salmon 2. It goes on without depth estimation, which changes the assemblies. Install salmon 1.10.3 (`conda install -n hybphaser_captus -c bioconda -c conda-forge salmon=1.10.3`) and run `assemble` again with `--overwrite`, or use Captus from GitHub.
-
-**The converter says `SKIPPED, no SAMPLE_R1 reads in 01_clean_reads`.** No read file for that sample matches `SAMPLE_R1.` or `SAMPLE_R1_` in the `-r` folder. Check that `-r` is the folder Captus assembled from and that the sample names match.
-
-**The converter says `WARNING, N Captus loci are not in the target file`.** HybPhaser takes the locus name from the text after the last `-` in each target name, so those loci are ignored. Check the target names (see [Input names](#walkthrough)).
-
-**The converter says `WARNING: no Captus extraction for N sample(s)`.** A name in the namelist or in `-s` has no `SAMPLE__captus-ext` folder in `-e`.
-
-**`1_generate_consensus_sequences.sh` says `!!! Could not find HybPiper output files for SAMPLE`.** `-p` must be the converter's output folder, and the names in `-n` must be folders in it.
-
-**`1_generate_consensus_sequences.sh` stops with `ERROR: bcftools is in PATH but does not run`.** Usually bcftools 1.5 from conda. Install a recent one: `conda install -n hybphaser_captus -c bioconda -c conda-forge "bcftools>=1.20"`.
-
-**`-b` in `1_generate_consensus_sequences.sh` takes a value.** `-b -s NAME` uses `-s` as the value of `-b`, and the sample is lost. Use `-b yes`.
-
-**BBSplit stops at `Indexing threads started for block 0-1` and never goes on.** This happened at random with BBMap 40.05. Stop it, install BBMap 39.26 (see the first item above), and run the script again.
-
-**`07_phasing/run_bbsplit4phasing.sh` contains `in=NA`.** The read files were not found: `ID_read_pair1` and `ID_read_pair2` in the Part 3 section of `config.txt` must match the endings of the files in `path_to_read_files_phasing`.
-
-**Phased reads are assigned to the wrong parent too often.** Check that the references in `reference_sequence_folder` have all their loci (see [step 5](#5-hybphaser-part-3-phasing)).
-
-**Single-end reads.** Phasing single-end reads writes `SAMPLE_to_REF.fastq` files, without `_R1`. Rename them to `SAMPLE_to_REF_R1.fastq` before running Captus and the converter on them. This case was not tested.
 
 ## Fixes and tests
 
