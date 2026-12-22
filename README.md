@@ -1,118 +1,375 @@
-# Running HybPhaser on Captus output
+# HybPhaser for Captus
 
-HybPhaser was written for HybPiper output. This fork adds:
+This fork of [HybPhaser](https://github.com/LarsNauheimer/HybPhaser) detects and phases hybrids from [Captus](https://github.com/edgardomortiz/Captus) output, as well as from [HybPiper](https://github.com/mossmatters/HybPiper) output. It adds:
 
-- `captus_to_hybphaser.py`, which writes Captus output in the HybPiper layout that HybPhaser reads. HybPhaser's logic is unchanged.
-- Fixes to HybPhaser scripts. Each change is marked `# FIX (captus adaptation)`, and `git diff` against the upstream commit (`e3961b1`) shows all of them. Most also affect HybPiper input (see "Fixes" below).
+- `captus_to_hybphaser.py`, which writes Captus output in the HybPiper layout that HybPhaser reads. HybPhaser's own logic is unchanged.
+- Fixes to bugs in HybPhaser. Most of them also affect HybPiper users. See [FIXES.md](FIXES.md).
 - A config option, `split_phased_read_pairs`, so phased reads can go back through Captus.
 
-Requirements: Captus; HybPhaser's own dependencies (bwa, samtools, bcftools, BBMap, R with ape, seqinr and stringr); Python 3.6 or later. The shell scripts need GNU `sed` and bash 4.3 or later, as in upstream HybPhaser, so run them on Linux. The R scripts also run on macOS.
+> [!IMPORTANT]
+> SNP proportions and allele divergence from this fork are about 15% lower than from upstream HybPhaser on the same data, because upstream counted each W (A/T) site three times. Do not compare values or thresholds from the two versions directly. See [FIXES.md](FIXES.md#1-snp-counting-1a_count_snpsr).
 
-BBMap version: `captus_assembly clean` failed with BBMap 40.07 (BBDuk rejects an argument Captus passes) and worked with 39.01. HybPhaser's phasing step works with both after the fix below.
+HybPiper users can use this fork as before: give the HybPiper folder to `1_generate_consensus_sequences.sh` with `-p` and skip the Captus and converter steps below. The original HybPhaser README, which explains each part in detail, is [further below](#hybphaser).
 
-## Workflow
+**Contents:** [Overview](#overview) · [Installation](#installation) · [Walkthrough](#walkthrough) · [Converter reference](#converter-reference) · [Troubleshooting](#troubleshooting) · [Fixes and tests](#fixes-and-tests) · [Citation](#citation)
+
+## Overview
+
+```mermaid
+flowchart TD
+    A[Raw reads] --> B["Captus: clean, assemble, extract"]
+    B --> C["captus_to_hybphaser.py"]
+    C --> D["Part 1: consensus sequences, SNP assessment, sequence lists"]
+    D --> E["Part 2: clade association"]
+    E --> F["Part 3: phasing"]
+    B -. clean reads .-> F
+    F -- phased reads --> G["Captus: assemble, extract"]
+    G --> H["captus_to_hybphaser.py"]
+    H --> I["Part 1 for the phased samples"]
+    D --> J["Part 4: merge sequence lists"]
+    I --> J
+    J --> K["Alignment and phylogenetic analyses"]
+```
+
+Captus assembles all reads of a sample together, while HybPiper sorts reads into loci first. HybPhaser needs reads sorted by locus, so the converter maps each sample's reads to the sequences Captus extracted and sorts them by locus. Everything after the converter is HybPhaser as usual.
+
+## Installation
+
+Get the scripts:
 
 ```bash
-HP=/path/to/HybPhaser_for_CAPTUS
+git clone https://github.com/dfmoralesb/HybPhaser_for_CAPTUS.git
+HP=$PWD/HybPhaser_for_CAPTUS
+```
 
-# Captus as usual. Keep extract's default --max_paralogs -1 (all copies): reads are assigned using every copy
+The commands below use `$HP` for this folder. Set it again in each new terminal.
+
+Make one conda environment for Captus, the converter and HybPhaser, and activate it:
+
+```bash
+conda create -n hybphaser_captus -c conda-forge -c bioconda captus=1.6.6 bbmap=39.01 salmon=1.10.3 bwa samtools "bcftools>=1.20" r-base r-ape r-seqinr r-stringr
+conda activate hybphaser_captus
+```
+
+The version pins matter:
+
+- `bbmap=39.01`: `captus_assembly clean` fails with BBMap 40.07 (BBDuk rejects an argument Captus passes). With BBMap 40.05, BBSplit sometimes stalled while building its index (4 of 12 runs; none of 16 with 39.01).
+- `salmon=1.10.3`: Captus 1.6.6 cannot run salmon 2, so it skips contig depth estimation without stopping. The assemblies then change. Captus from GitHub has a fix for this.
+- `"bcftools>=1.20"`: without it, conda installed bcftools 1.5, which does not run (missing `libcrypto.so.1.0.0`).
+
+The shell scripts need GNU `sed` and bash 4.3 or later, as in upstream HybPhaser, so run them on Linux. The R scripts and the converter (Python 3.6 or later) should also work on macOS, but everything was tested on Linux only (the macOS code in `1c` was tested by simulating macOS).
+
+<details>
+<summary>Tested versions</summary>
+
+The walkthrough below was run as written, on the HybPiper test dataset, in an environment made with the command above. It installed Captus 1.6.6, BBMap 39.01, salmon 1.10.3, MEGAHIT 1.2.10, FastQC 0.13.0, bwa 0.7.19, samtools 1.24, bcftools 1.25, R 4.4.1 (ape 5.8-1, seqinr 4.2-44, stringr 1.6.0), Java 23.0.1 and Python 3.14.8.
+
+Earlier tests also used Captus from GitHub (commit `76e6c07`, which reports `v1.6.6b`) with salmon 2.14.0; BBMap 38.96 and 40.07 for HybPhaser; samtools and bcftools 1.25; R 4.5.3; and Python 3.14.
+
+</details>
+
+## Walkthrough
+
+Run all commands from one project folder, with the `hybphaser_captus` environment active. The paths in `config.txt` are then relative to that folder (absolute paths work too). The walkthrough uses this layout:
+
+```
+my_project/
+├── raw_reads/              SAMPLE_R1.fq.gz and SAMPLE_R2.fq.gz for each sample
+├── targets.fasta           target file, names like Taxon-locus
+├── config.txt              HybPhaser settings for the normal samples
+├── config_phased.txt       HybPhaser settings for the phased samples (steps 6 and 7)
+├── 01_clean_reads/         Captus clean
+├── 02_assemblies/          Captus assemble
+├── 03_extractions/         Captus extract
+├── 04_captus4hybphaser/    converter output, used by HybPhaser as the "HybPiper folder"
+├── 05_hybphaser/           HybPhaser Part 1
+├── 06_clade_association/   HybPhaser Part 2
+├── 07_phasing/             HybPhaser Part 3, with the phased reads in phased_reads/
+├── 08_phased/              phased samples: Captus, converter and Part 1
+└── 09_merged/              HybPhaser Part 4
+```
+
+The sample names in the examples are from the test data of this fork.
+
+**Input names.** Captus takes the sample name from the text before `_R1` in the read file names, so `BAL01_R1.fq.gz` and `BAL01_R2.fq.gz` are sample `BAL01`. Target names must have the form `Taxon-locus` (for example `Artocarpus-gene001`): Captus and HybPhaser both take the locus name from the text after the last `-`.
+
+### 1. Captus
+
+```bash
 captus_assembly clean    -r raw_reads      -o 01_clean_reads
 captus_assembly assemble -r 01_clean_reads -o 02_assemblies
 captus_assembly extract  -a 02_assemblies  -o 03_extractions -n targets.fasta
-
-# Convert (bwa runs with -t threads)
-python $HP/captus_to_hybphaser.py -e 03_extractions -r 01_clean_reads -o 04_captus4hybphaser \
-    --targets targets.fasta -t 4
-
-# HybPhaser part 1: the converted folder takes the place of the HybPiper folder
-bash $HP/1_generate_consensus_sequences.sh    -p 04_captus4hybphaser -n 04_captus4hybphaser/namelist.txt -o 05_hybphaser -t 8
-bash $HP/1_generate_consensus_sequences.sh -i -p 04_captus4hybphaser -n 04_captus4hybphaser/namelist.txt -o 05_hybphaser -t 8
 ```
 
-Then run `1a`, `1b` and `1c` from R as usual. In `config.txt`, set `path_to_output_folder` to `05_hybphaser`, `fasta_file_with_targets` to the targets file given to Captus, and `path_to_namelist` to `04_captus4hybphaser/namelist.txt`.
+Keep `extract`'s default `--max_paralogs -1`, which keeps all copies of each locus: the converter uses every copy to sort reads (see [How reads are assigned](#how-reads-are-assigned)). Other Captus options (threads, memory, other marker types) are described in the [Captus documentation](https://edgardomortiz.github.io/captus.docs/).
 
-Part 2 (clade association) is unchanged.
-
-Part 3 (phasing): in `config.txt`, set the following:
-
-- `path_to_read_files_phasing`: `01_clean_reads`.
-- `ID_read_pair1` and `ID_read_pair2`: the suffixes of the cleaned files, e.g. `"_R1.fq.gz"` and `"_R2.fq.gz"`. Captus keeps the input file names.
-- `split_phased_read_pairs`: `"yes"`.
-- `reference_sequence_folder` (and `path_to_reference_sequences` for Part 2): use sample lists in which each reference keeps all its loci. For example, make a subset (`name_for_dataset_optimization_subset`) with `remove_outlier_loci_for_each_sample = "no"`. A reference that lacks a locus gets none of that locus's reads, so they all go to the other parent. In a test, removing two outlier loci from one parent's reference left only 76% correct reads in the other parent's file, against 94% with complete references. With the fixes below, per-sample outliers are also removed in `-i` mode and for samples with a single outlier, so this happens more often than with upstream HybPhaser.
-
-Run `3a`, then the `run_bbsplit4phasing.sh` script it writes, then `3b`. The phased reads are then processed like the normal samples, minus the cleaning (they are already clean):
+### 2. Converter
 
 ```bash
-captus_assembly assemble -r 06_phasing/phased_reads -o 02_assemblies_phased
-captus_assembly extract  -a 02_assemblies_phased -o 03_extractions_phased -n targets.fasta
-python $HP/captus_to_hybphaser.py -e 03_extractions_phased -r 06_phasing/phased_reads -o 04_captus4hybphaser_phased -t 4
-bash $HP/1_generate_consensus_sequences.sh -p 04_captus4hybphaser_phased -n 04_captus4hybphaser_phased/namelist.txt -o 05_hybphaser_phased -t 8
+python $HP/captus_to_hybphaser.py -e 03_extractions -r 01_clean_reads -o 04_captus4hybphaser --targets targets.fasta -t 4
 ```
 
-Then run `1a` to `1c` for `05_hybphaser_phased` and `4_merge_sequence_lists.R` as usual.
+For each sample, the converter prints the loci found and the share of read pairs it assigned to them. It also writes `04_captus4hybphaser/namelist.txt`, the sample list for HybPhaser, and per-locus numbers in `SAMPLE/captus_to_hybphaser_stats.tsv`. To convert many samples at the same time, see [Running samples in parallel](#running-samples-in-parallel).
 
-To convert samples in parallel, give one sample per job with `-s`, e.g. with GNU Parallel:
+### 3. HybPhaser Part 1: SNP assessment
+
+Generate the consensus sequences:
 
 ```bash
-parallel -j 4 python $HP/captus_to_hybphaser.py -e 03_extractions -r 01_clean_reads -o 04_captus4hybphaser -t 4 -s {} :::: namelist.txt
+bash $HP/1_generate_consensus_sequences.sh -i -p 04_captus4hybphaser -n 04_captus4hybphaser/namelist.txt -o 05_hybphaser -t 4
 ```
 
-## How the converter works
+**Normal or intron (`-i`) mode.** With `-i`, HybPhaser maps the reads to Captus's genes with introns and flanks (`NUC_genes_flanked.fna`). Without `-i`, it maps them to the coding sequences only (`NUC_coding_NT.fna`). Introns and flanks give more sequence, more SNPs and more mapped reads, so more information to detect and phase hybrids, and this walkthrough uses `-i` throughout. Exon-only sequences are easier to align across distant taxa. The two modes write to different folders in `05_hybphaser/01_data`, so you can run both. But `1a` to `1c` write to the same output folders in both modes, so give the second mode its own subset name. For example, for exons only, run the command above without `-i`, and set `intronerated_contig = "no"` and `name_for_dataset_optimization_subset = "exons"` in a copy of `config.txt`.
 
-For each sample, it writes the following:
+Copy the config file into the project folder:
+
+```bash
+cp $HP/config.txt config.txt
+```
+
+Then set these lines in `config.txt`. `intronerated_contig` must match the mode you ran (`"yes"` for `-i`).
+
+```r
+path_to_output_folder = "05_hybphaser"
+fasta_file_with_targets = "targets.fasta"
+targets_file_format = "DNA"
+path_to_namelist = "04_captus4hybphaser/namelist.txt"
+intronerated_contig = "yes"
+```
+
+Run the three R scripts:
+
+```bash
+Rscript -e "config_file='config.txt'; source('$HP/1a_count_snps.R')"
+Rscript -e "config_file='config.txt'; source('$HP/1b_assess_dataset.R')"
+Rscript -e "config_file='config.txt'; source('$HP/1c_generate_sequence_lists.R')"
+```
+
+In RStudio, you can instead run the parts from `$HP/HybPhaser_Main_script.R`. It sources the scripts from the working directory, so set the working directory to `$HP`, set `config_file` to the full path of your `config.txt`, and use full paths in `config.txt`.
+
+Check the results:
+
+- `05_hybphaser/02_assessment/4_Summary_table.csv` and `3_LH_vs_AD.png`: locus heterozygosity and allele divergence for each sample. Hybrids are expected to have high values of both.
+- `05_hybphaser/03_sequence_lists/`: sequences per locus (`loci_consensus`, `loci_contigs`), to align for a phylogeny, and per sample (`samples_consensus`, `samples_contigs`), used as references in Parts 2 and 3.
+
+To remove samples, loci or putative paralogs, copy `config.txt` (for example to `config_optimized.txt`) and set the thresholds there (see [section 1.3](#13-assessment-of-snps-and-dataset-optimization) of the original README). Also set `name_for_dataset_optimization_subset`, for example to `"optimized"`. Then run `1b` and `1c` again with that file; they write `02_assessment_optimized` and `03_sequence_lists_optimized`, and keep the first results. Keep `config.txt` itself unchanged for the next steps.
+
+### 4. HybPhaser Part 2: clade association
+
+Collect each sample's reads that were assigned to loci (recommended in [section 2.2](#22extraction-of-mapped-reads) of the original README):
+
+```bash
+bash $HP/2_extract_mapped_reads.sh -b 05_hybphaser -o 06_clade_association/mapped_reads -n 04_captus4hybphaser/namelist.txt
+```
+
+Choose samples that represent the main clades (see [section 2.1](#21selection-of-clade-references)) and list them in `06_clade_association/clade_references.csv`, with a short name for each:
+
+```
+sample,abbreviation
+PNZ728,NZ728
+PEG30,EG30
+PNZ281,NZ281
+```
+
+Set these lines in `config.txt`:
+
+```r
+path_to_clade_association_folder = "06_clade_association"
+csv_file_with_clade_reference_names = "06_clade_association/clade_references.csv"
+path_to_reference_sequences = "05_hybphaser/03_sequence_lists/samples_consensus"
+path_to_read_files_cladeassociation = "06_clade_association/mapped_reads"
+read_type_cladeassociation = "single-end"
+```
+
+`read_type_cladeassociation` is `"single-end"` because the mapped reads are in one file per sample. Then run:
+
+```bash
+Rscript -e "config_file='config.txt'; source('$HP/2a_prepare_bbsplit_script.R')"
+bash 06_clade_association/run_bbsplit4clade_association.sh
+Rscript -e "config_file='config.txt'; source('$HP/2b_collate_bbsplit_results.R')"
+```
+
+BBSplit writes its index to `ref/` in the project folder; you can delete it afterwards. The proportion of each sample's reads that map to each clade is in `06_clade_association/Table_clade_association.csv`. Hybrids have a large share of reads from more than one clade.
+
+### 5. HybPhaser Part 3: phasing
+
+Choose the samples to phase and their parental references (see [section 3.1](#31-selection-of-accessions-for-phasing)), and list them in `07_phasing/phasing_prep.csv`:
+
+```
+sample,ref1,abb1,ref2,abb2
+BAL09,PEG30,EG30,PNZ281,NZ281
+```
+
+Set these lines in `config.txt`. They are in the Part 3 section of the file:
+
+```r
+path_to_phasing_folder = "07_phasing"
+csv_file_with_phasing_prep_info = "07_phasing/phasing_prep.csv"
+path_to_read_files_phasing = "01_clean_reads"
+read_type_4phasing = "paired-end"
+ID_read_pair1 = "_R1.fq.gz"
+ID_read_pair2 = "_R2.fq.gz"
+reference_sequence_folder = "05_hybphaser/03_sequence_lists/samples_consensus"
+split_phased_read_pairs = "yes"
+```
+
+- `ID_read_pair1` and `ID_read_pair2` are the endings of the cleaned read files. Captus keeps the names of the raw read files, so use the same endings as in `raw_reads/`. These two lines appear in both the Part 2 and the Part 3 sections of `config.txt`; the Part 3 values are the ones used.
+- `split_phased_read_pairs = "yes"` writes the phased reads as `_R1` and `_R2` files, which Captus needs.
+- `reference_sequence_folder`: each reference must keep all its loci. A reference that lacks a locus gets none of that locus's reads, so they all go to the other parent. In a test, removing two outlier loci from one parent's reference left only 76% correct reads in the other parent's file, against 94% with complete references. The sequence lists from step 3 with the default settings are complete. Do not use a subset made with `remove_outlier_loci_for_each_sample = "yes"`, or one with loci removed for all samples. With the fixes in this fork, per-sample outliers are also removed in `-i` mode and for samples with a single outlier, so this happens more often than with upstream HybPhaser.
+
+Then run:
+
+```bash
+Rscript -e "config_file='config.txt'; source('$HP/3a_prepare_phasing_script.R')"
+bash 07_phasing/run_bbsplit4phasing.sh
+Rscript -e "config_file='config.txt'; source('$HP/3b_collate_phasing_stats.R')"
+```
+
+The phased reads are in `07_phasing/phased_reads/`, named `SAMPLE_to_REF_R1.fastq.gz` and `SAMPLE_to_REF_R2.fastq.gz`, where `REF` is the reference's short name from `phasing_prep.csv` (for example `BAL09_to_EG30_R1.fastq.gz`), and the proportion of reads assigned to each reference is in `07_phasing/Table_phasing_stats.csv`.
+
+### 6. Phased samples through Captus and Part 1
+
+The phased reads are processed like the normal samples, minus the cleaning (they are already clean). Captus names each phased sample `SAMPLE_to_REF`.
+
+```bash
+captus_assembly assemble -r 07_phasing/phased_reads -o 08_phased/02_assemblies
+captus_assembly extract  -a 08_phased/02_assemblies -o 08_phased/03_extractions -n targets.fasta
+python $HP/captus_to_hybphaser.py -e 08_phased/03_extractions -r 07_phasing/phased_reads -o 08_phased/04_captus4hybphaser --targets targets.fasta -t 4
+bash $HP/1_generate_consensus_sequences.sh -i -p 08_phased/04_captus4hybphaser -n 08_phased/04_captus4hybphaser/namelist.txt -o 08_phased/05_hybphaser -t 4
+cp config.txt config_phased.txt
+```
+
+Set these lines in `config_phased.txt`:
+
+```r
+path_to_output_folder = "08_phased/05_hybphaser"
+path_to_namelist = "08_phased/04_captus4hybphaser/namelist.txt"
+```
+
+Then run:
+
+```bash
+Rscript -e "config_file='config_phased.txt'; source('$HP/1a_count_snps.R')"
+Rscript -e "config_file='config_phased.txt'; source('$HP/1b_assess_dataset.R')"
+Rscript -e "config_file='config_phased.txt'; source('$HP/1c_generate_sequence_lists.R')"
+```
+
+### 7. HybPhaser Part 4: merge
+
+Set these lines in `config_phased.txt`:
+
+```r
+path_to_sequence_lists_normal = "05_hybphaser/03_sequence_lists/loci_consensus"
+path_to_sequence_lists_phased = "08_phased/05_hybphaser/03_sequence_lists/loci_consensus"
+path_of_sequence_lists_output = "09_merged/loci_consensus"
+path_to_namelist_normal = "04_captus4hybphaser/namelist.txt"
+path_to_namelist_phased = "08_phased/04_captus4hybphaser/namelist.txt"
+```
+
+Then run:
+
+```bash
+Rscript -e "config_file='config_phased.txt'; source('$HP/4_merge_sequence_lists.R')"
+```
+
+`09_merged/loci_consensus/` has one file per locus with the phased samples in place of the original hybrids (`exchange_phased_with_not_phased_samples = "yes"`, the default). These are ready for alignment and phylogenetic analyses. Options for subsets of samples or loci are in [section 4](#4-merging-phased-with-normal-sequences) of the original README.
+
+### Running samples in parallel
+
+The converter handles one sample at a time. To convert several samples at the same time, give one sample per job with `-s`, for example with GNU Parallel, then run the converter once more without `-s`. That last run skips the samples already converted and writes `namelist.txt`. GNU Parallel can be installed with `conda install -n hybphaser_captus -c conda-forge parallel`.
+
+```bash
+ls -d 03_extractions/*__captus-ext | xargs -n 1 basename | sed 's/__captus-ext$//' > samples.txt
+parallel -j 4 python $HP/captus_to_hybphaser.py -e 03_extractions -r 01_clean_reads -o 04_captus4hybphaser -t 2 -s {} :::: samples.txt
+python $HP/captus_to_hybphaser.py -e 03_extractions -r 01_clean_reads -o 04_captus4hybphaser
+```
+
+## Converter reference
+
+### Input
+
+- **Captus extractions** (`-e`): the `extract` output folder, with one `SAMPLE__captus-ext` folder per sample. The converter reads `01_coding_NUC/` (default) or `04_misc_DNA/` (`-m DNA`).
+- **Reads** (`-r`): the reads Captus assembled, usually `01_clean_reads`. Files are matched to samples by name: `SAMPLE_R1` and `SAMPLE_R2`, followed by `.` or `_` (for example `SAMPLE_R1.fq.gz` or `SAMPLE_R1_001.fastq.gz`). A sample with no `_R2` file is treated as single-end.
+- **Targets** (`--targets`, optional): the target file used by HybPhaser. The converter then warns about Captus loci whose names HybPhaser will not find in it.
+
+### Options
+
+| Option | Default | Description |
+|---|---|---|
+| `-e`, `--extractions` | required | Captus `extract` output folder |
+| `-r`, `--reads` | required | folder with the reads Captus assembled |
+| `-o`, `--out` | required | output folder, used as `-p` for `1_generate_consensus_sequences.sh` |
+| `-n`, `--namelist` | all samples | file with sample names, one per line |
+| `-s`, `--sample` | | one or more sample names; with `-s`, no `namelist.txt` is written |
+| `-m`, `--marker` | `NUC` | `NUC` for Captus's nuclear protein-coding markers, `DNA` for miscellaneous DNA markers |
+| `--intron_seq` | `flanked` | sequence used in HybPhaser's `-i` mode: genes with flanks (`flanked`, closest to HybPiper) or without (`unflanked`) |
+| `--targets` | | target file, to check locus names |
+| `-t`, `--threads` | 4 | threads for `bwa mem` |
+| `--overwrite` | off | convert samples again; without it, converted samples are skipped |
+
+The converter needs `bwa` in the PATH. It exits with status 1 if any sample was skipped.
+
+### Output
+
+For each sample, the converter writes:
 
 | File | Content |
 |---|---|
-| `SAMPLE/LOCUS/SAMPLE/sequences/FNA/LOCUS.FNA` | Captus best hit (`__00`), `NUC_coding_NT.fna` |
-| `SAMPLE/LOCUS/SAMPLE/sequences/intron/LOCUS_supercontig.fasta` | Best hit, `NUC_genes_flanked.fna` (used with `-i`) |
-| `SAMPLE/LOCUS/LOCUS_interleaved.fasta` | Read pairs assigned to the locus (`_unpaired.fasta` for single-end reads) |
-| `SAMPLE/genes_with_seqs.txt`, `SAMPLE/captus_to_hybphaser_stats.tsv` | Loci; copies, lengths and reads per locus |
+| `SAMPLE/LOCUS/SAMPLE/sequences/FNA/LOCUS.FNA` | Captus best hit (`__00`), from `NUC_coding_NT.fna` |
+| `SAMPLE/LOCUS/SAMPLE/sequences/intron/LOCUS_supercontig.fasta` | Best hit, from `NUC_genes_flanked.fna` (used with `-i`) |
+| `SAMPLE/LOCUS/LOCUS_interleaved.fasta` | Read pairs assigned to the locus (`LOCUS_unpaired.fasta` for single-end reads) |
+| `SAMPLE/genes_with_seqs.txt` | Loci found for the sample |
+| `SAMPLE/captus_to_hybphaser_stats.tsv` | Copies, lengths and assigned reads for each locus |
 
-**Reads.** HybPiper sorts reads into loci before assembling, but Captus assembles all reads together. The converter maps all of a sample's reads (BWA-MEM) to every copy Captus extracted for every locus. A pair goes to a locus when either read maps to any of its copies, which is the rule HybPiper uses with its targets. HybPhaser then maps those reads to the best hit, as it does with HybPiper's main sequence.
+It also writes `namelist.txt` with the converted samples, unless `-s` is used. With `-m DNA`, the files come from `DNA_matches.fna` and `DNA_matches_flanked.fna`.
+
+### How reads are assigned
+
+HybPiper sorts reads into loci before assembling, but Captus assembles all reads together. The converter maps all of a sample's reads (BWA-MEM) to every copy Captus extracted for every locus. A pair goes to a locus when either read maps to any of its copies, which is the rule HybPiper uses with its targets. HybPhaser then maps those reads to the best hit, as it does with HybPiper's main sequence.
 
 Using all copies matters. When the two parental alleles of a hybrid are assembled as separate copies, each read maps best to its own copy. Keeping only the reads that map best to `__00` then hides the heterozygosity. In tests, the most divergent synthetic hybrids looked like non-hybrids that way.
 
 **Supercontig.** HybPiper builds its supercontigs from whole SPAdes contigs (flanks included, joined with 10 Ns), so they correspond to Captus's flanked genes. Use `--intron_seq unflanked` for `NUC_genes.fna`.
 
-**Other options.**
+## Troubleshooting
 
-- `-m DNA` uses Captus's miscellaneous DNA markers (`DNA_matches.fna` and `DNA_matches_flanked.fna`).
-- `--targets` warns when Captus locus names would not match HybPhaser's (both take the text after the last `-`).
-- Converted samples are skipped on a rerun unless `--overwrite` is given.
+**`captus_assembly clean` stops with `FileNotFoundError: ... .stdout1.log`.** BBDuk from BBMap 40.07 rejects an argument Captus passes. Install BBMap 39.01 (`conda install -n hybphaser_captus -c conda-forge -c bioconda bbmap=39.01`).
 
-## Fixes
+**`captus_assembly clean` ends with `KeyError: 'after'` while generating the QC report.** FastQC is missing, and Falco 2 failed in its place. The cleaned reads are complete, so you can go on. To get the report, install FastQC (`conda install -n hybphaser_captus -c conda-forge -c bioconda fastqc`).
 
-Each problem below was reproduced with the unmodified upstream scripts and checked as fixed on the same input. Most also affect HybPiper input.
+**The `assemble` log says `FAILED depth estimation (Salmon output not found)` for every sample.** Captus 1.6.6 cannot run salmon 2. It goes on without depth estimation, which changes the assemblies. Install salmon 1.10.3 (`conda install -n hybphaser_captus -c conda-forge -c bioconda salmon=1.10.3`) and run `assemble` again with `--overwrite`, or use Captus from GitHub.
 
-| Script | Problem | Effect |
-|---|---|---|
-| `1a_count_snps.R` | `read.fasta()` returns lower case, so `gsub("N", ...)` never matched and Ns counted as sequence length. Lower-case `w` was in both ambiguity groups, so each W (A/T) site counted 3 times instead of once. | SNP proportions were too high, mainly from W: 14–17% overall on the test data, 12–19% per sample. **Compare values or thresholds from earlier runs with care.** |
-| `1b_assess_dataset.R` | With `remove_outlier_loci_for_each_sample = "yes"`, a sample with exactly one outlier lost the locus name (matrix subsetting drops names). Outliers were never set to NA in the cleaned table, because values were compared with row names. | Outliers stayed in `0_Table_SNPs.csv`, allele divergence and heterozygosity. `nloci` and the allele divergence denominator are adjusted so each outlier counts once. |
-| `1c_generate_sequence_lists.R` | A leftover `[3]` reformatted only the third `loci_contigs` file. Removing samples (header plus one line) then mixed sequences of different samples. | Corrupted `loci_contigs` in normal mode whenever sequences were removed from them (samples below a missing-data threshold, per-sample outliers, or samples in `01_data` but not in the namelist). `loci_consensus` and `-i` mode were not affected. |
-| `1c_generate_sequence_lists.R` | `grep` on the list of outliers searched deparsed values, which hold no locus name when a sample has one outlier. | Single-outlier samples stayed in the locus lists (and, via `1b`, in the sample lists). |
-| `1c_generate_sequence_lists.R` | Removing per-sample files of removed samples looked for `_contigs.fasta` (written as `_contig.fasta`) and missed `_intronerated_` names. | Those files stayed in `samples_contigs`, and in `samples_consensus` with `-i`. |
-| `1c_generate_sequence_lists.R` | The non-Linux branch wrote `_contigs.fasta`, but later code opens `_contig.fasta`. Its `list.files()` patterns were unanchored. | On macOS or Windows, `1c` stopped whenever sequences had to be removed. It now gives the same output as the Linux branch. |
-| `1_generate_consensus_sequences.sh` | All tool errors go to `/dev/null`. | A bcftools with a missing library gave 13/13 empty consensus files, exit 0 and no message. The script now stops at the start if bwa/BBMap, samtools or bcftools is missing or does not run. |
-| `1_generate_consensus_sequences.sh` | HybPiper 2 supercontigs are named `>sample` only, so per-sample lists in `-i` mode had no locus names. | In `-i` mode, loci removed for all samples and per-sample outliers stayed in every per-sample list. `-gene` is now added, as for normal contigs. |
-| `1_generate_consensus_sequences_single-core.sh` | A missing `fi` (the BBMap `if` block) was a syntax error, and `echo -e \n` (unquoted) appended a letter `n` to every intronerated contig. | The script did not run at all. It now gives the same files as the main script, with the same two changes as above. |
-| `3a_prepare_phasing_script.R` | All samples share one BBSplit index (`./ref`). | BBMap 40.07 stops at the second sample when its references differ (38.96 and 39.01 rebuild the index correctly). Each sample now gets its own index folder, deleted after its run. `split_phased_read_pairs = "yes"` writes `_R1/_R2.fastq.gz`. |
+**The converter says `SKIPPED, no SAMPLE_R1 reads in 01_clean_reads`.** No read file for that sample matches `SAMPLE_R1.` or `SAMPLE_R1_` in the `-r` folder. Check that `-r` is the folder Captus assembled from and that the sample names match.
 
-### Not changed
+**The converter says `WARNING, N Captus loci are not in the target file`.** HybPhaser takes the locus name from the text after the last `-` in each target name, so those loci are ignored. Check the target names (see [Input names](#walkthrough)).
 
-- In `1_generate_consensus_sequences.sh`, `getopts` declares `b:`, so `-b` takes a value even though the help describes a flag: `-b -s NAME` uses `-s` as the value of `-b` and loses the sample. Use `-b yes`. This was left unchanged so existing commands keep working.
-- A few places match sample names as substrings (e.g. single-end reads in `3a`), so names like `S1` and `S10` can be confused.
+**The converter says `WARNING: no Captus extraction for N sample(s)`.** A name in the namelist or in `-s` has no `SAMPLE__captus-ext` folder in `-e`.
 
-## Tests
+**`1_generate_consensus_sequences.sh` says `!!! Could not find HybPiper output files for SAMPLE`.** `-p` must be the converter's output folder, and the names in `-n` must be folders in it.
 
-The tests used HybPiper's test dataset (13 loci). Synthetic 1:1 hybrids were made by mixing reads of two samples (1.1–13.6% divergent); each parent was also run alone at the same depth.
+**`1_generate_consensus_sequences.sh` stops with `ERROR: bcftools is in PATH but does not run`.** Usually bcftools 1.5 from conda. Install a recent one: `conda install -n hybphaser_captus -c conda-forge -c bioconda "bcftools>=1.20"`.
 
-- **Read assignment:** a separate `samtools`-based recomputation of the rule gave identical results on 3 samples. 97% of the read pairs HybPiper assigns to each locus are also assigned by the converter.
-- **Full Captus workflow:** run from raw reads (clean, assemble, extract), the converter found Captus's cleaned reads by name, and assigned the same pairs as a run on raw reads to within 1%. `-m DNA` gave values close to `-m NUC`.
-- **Agreement with HybPiper:** per-locus SNP proportions from Captus and HybPiper agree, r = 0.977 for CDS and 0.955 with introns (fixed scripts for both).
-- **Phasing:** clade association recovered both parents of each hybrid. 92.4% of phased reads came from the correct parent. Phased CDS consensus sequences were within 0.01–0.11% of the true parent (0.54% for one).
-- **Speed:** assigning reads takes about as long as `bwa mem` alone.
+**`-b` in `1_generate_consensus_sequences.sh` takes a value.** `-b -s NAME` uses `-s` as the value of `-b`, and the sample is lost. Use `-b yes`.
 
-These tests are best cases: few loci, equal parental dosage, and the true parents as phasing references.
+**BBSplit stops at `Indexing threads started for block 0-1` and never goes on.** This happened at random with BBMap 40.05. Stop it, install BBMap 39.01 (see the first item above), and run the script again.
+
+**`07_phasing/run_bbsplit4phasing.sh` contains `in=NA`.** The read files were not found: `ID_read_pair1` and `ID_read_pair2` in the Part 3 section of `config.txt` must match the endings of the files in `path_to_read_files_phasing`.
+
+**Phased reads are assigned to the wrong parent too often.** Check that the references in `reference_sequence_folder` have all their loci (see [step 5](#5-hybphaser-part-3-phasing)).
+
+**Single-end reads.** Phasing single-end reads writes `SAMPLE_to_REF.fastq` files, without `_R1`. Rename them to `SAMPLE_to_REF_R1.fastq` before running Captus and the converter on them. This case was not tested.
+
+## Fixes and tests
+
+This fork fixes ten problems in HybPhaser 2.1 (upstream commit `e3961b1`). In short:
+
+- SNP counting (`1a`): Ns were counted as sequence and each W site was counted three times.
+- Outlier removal (`1b`, `1c`): per-sample outlier loci stayed in the tables, statistics and sequence lists.
+- Sequence lists (`1c`): `loci_contigs` files mixed sequences of different samples, files of removed samples were left behind, and the script stopped on macOS and Windows.
+- Consensus sequences (`1_generate_consensus_sequences.sh`): a tool that does not run gave empty files without any message, and `-i` sequences had no locus names. The single-core version did not run at all.
+- Phasing (`3a`): one BBSplit index was shared by all samples, which fails with BBMap 40.07.
+
+[FIXES.md](FIXES.md) describes each fix in detail: the problem, its effect, the code change, how it was checked and who is affected. It also lists what was left unchanged and the tests of the converter and of the whole workflow.
 
 ## Citation
 
