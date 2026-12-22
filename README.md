@@ -353,7 +353,7 @@ If you use this fork, please cite HybPhaser and Captus:
 
 ---
 
-Modified in December 2026 with help from Claude (Anthropic).
+Modified in December 2026 with help from Claude Opus 5.5 (Anthropic).
 
 ---
 
