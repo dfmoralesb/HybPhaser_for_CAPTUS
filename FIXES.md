@@ -2,35 +2,35 @@
 
 [Back to the README](README.md)
 
-This fork changes seven HybPhaser files. The fork started from upstream commit `e3961b1` (HybPhaser 2.1). Every change is marked `# FIX (captus adaptation)` in the code. To see them all:
+This fork changes seven files of the original HybPhaser: HybPhaser 2.1 in the [LarsNauheimer/HybPhaser](https://github.com/LarsNauheimer/HybPhaser) repository, commit `e3961b1`, which was still its latest version on 22 December 2026. Every change is marked `# FIX (captus adaptation)` in the code. To see them all:
 
 ```bash
 git diff e3961b1 -- '*.R' '*.sh' config.txt
 grep -n "FIX (captus adaptation)" *.R *.sh
 ```
 
-Each problem below was reproduced with the unmodified upstream scripts and checked as fixed on the same input. Most of them also affect HybPiper input, so they matter for HybPiper users too.
+Each problem below was reproduced with the unmodified scripts of the original HybPhaser and checked as fixed on the same input. Most of them also affect HybPiper input, so they matter for HybPiper users too.
 
-**Results change.** Fix 1 lowers SNP proportions, by 14–17% overall on the test data and by 12–19% per sample for allele divergence. Values and thresholds from runs with upstream HybPhaser cannot be compared directly with values from this fork.
+**Results change.** Because of fix 1, SNP proportions from this fork are lower than from the original HybPhaser for the same data (by 14–17% on the test data), and so is allele divergence (by 12–19% per sample). Locus heterozygosity does not change. Values, and thresholds chosen from them, cannot be compared directly between results of the two versions.
 
 ## Summary
 
-| # | Script | Problem | Who is affected |
+| # | Script | Problem | What is affected |
 |---|---|---|---|
-| [1](#1-snp-counting-1a_count_snpsr) | `1a_count_snps.R` | Ns were counted as sequence, and each W site was counted 3 times | Everyone |
-| [2](#2-per-sample-outliers-kept-1b_assess_datasetr) | `1b_assess_dataset.R` | Per-sample outlier loci stayed in the tables and statistics | `remove_outlier_loci_for_each_sample = "yes"` |
-| [3](#3-mixed-sequences-in-loci_contigs-1c_generate_sequence_listsr) | `1c_generate_sequence_lists.R` | `loci_contigs` files mixed sequences of different samples | Normal mode, when sequences are removed |
-| [4](#4-single-outlier-samples-kept-in-locus-lists-1c_generate_sequence_listsr) | `1c_generate_sequence_lists.R` | Samples with one outlier kept it in the locus lists | `remove_outlier_loci_for_each_sample = "yes"` |
-| [5](#5-files-of-removed-samples-left-behind-1c_generate_sequence_listsr) | `1c_generate_sequence_lists.R` | Per-sample files of removed samples were not deleted | When samples are removed |
-| [6](#6-1c-stopped-on-macos-and-windows-1c_generate_sequence_listsr) | `1c_generate_sequence_lists.R` | The non-Linux code stopped with an error | macOS and Windows |
-| [7](#7-silent-empty-output-when-a-tool-does-not-run-1_generate_consensus_sequencessh) | `1_generate_consensus_sequences.sh` | A tool that does not run gave empty files without any message | Everyone |
-| [8](#8-no-locus-names-in-intronerated-sequences-1_generate_consensus_sequencessh) | `1_generate_consensus_sequences.sh` | `-i` sequences had no locus names, so loci were not removed from per-sample lists | `-i` mode with HybPiper 2 or Captus |
-| [9](#9-single-core-script-did-not-run-1_generate_consensus_sequences_single-coresh) | `1_generate_consensus_sequences_single-core.sh` | Syntax error; also added a letter `n` to sequences | Users of the single-core script |
-| [10](#10-shared-bbsplit-index-3a_prepare_phasing_scriptr) | `3a_prepare_phasing_script.R` | One BBSplit index shared by all samples | BBMap 40 (seen with 40.07) |
+| [1](#1-snp-counting-1a_count_snpsr) | `1a_count_snps.R` | Ns were counted as sequence, and each W site was counted 3 times | All runs: SNP proportions and allele divergence |
+| [2](#2-per-sample-outliers-kept-1b_assess_datasetr) | `1b_assess_dataset.R` | Per-sample outlier loci stayed in the tables and statistics | `0_Table_SNPs.csv` and `4_Summary_table.csv`, with `remove_outlier_loci_for_each_sample = "yes"` |
+| [3](#3-mixed-sequences-in-loci_contigs-1c_generate_sequence_listsr) | `1c_generate_sequence_lists.R` | `loci_contigs` files mixed sequences of different samples | `loci_contigs` in normal mode, when sequences are removed |
+| [4](#4-single-outlier-samples-kept-in-locus-lists-1c_generate_sequence_listsr) | `1c_generate_sequence_lists.R` | Samples with one outlier kept it in the locus lists | Sequence lists, with `remove_outlier_loci_for_each_sample = "yes"` |
+| [5](#5-files-of-removed-samples-left-behind-1c_generate_sequence_listsr) | `1c_generate_sequence_lists.R` | Per-sample files of removed samples were not deleted | `samples_contigs` (and `samples_consensus` in `-i` mode), when samples are removed |
+| [6](#6-1c-stopped-on-macos-and-windows-1c_generate_sequence_listsr) | `1c_generate_sequence_lists.R` | The non-Linux code stopped with an error | `1c` on macOS and Windows, when sequences are removed |
+| [7](#7-silent-empty-output-when-a-tool-does-not-run-1_generate_consensus_sequencessh) | `1_generate_consensus_sequences.sh` | A tool that does not run gave empty files without any message | All runs where bwa, BBMap, samtools or bcftools is missing or does not run |
+| [8](#8-no-locus-names-in-intronerated-sequences-1_generate_consensus_sequencessh) | `1_generate_consensus_sequences.sh` | `-i` sequences had no locus names, so loci were not removed from per-sample lists | Per-sample sequence lists in `-i` mode, with HybPiper 2 or Captus input |
+| [9](#9-single-core-script-did-not-run-1_generate_consensus_sequences_single-coresh) | `1_generate_consensus_sequences_single-core.sh` | Syntax error; also added a letter `n` to sequences | The single-core script, which did not run at all |
+| [10](#10-shared-bbsplit-index-3a_prepare_phasing_scriptr) | `3a_prepare_phasing_script.R` | One BBSplit index shared by all samples | Phasing with BBMap 40 (seen with 40.07) |
 
 Fixes 7 and 8 were also made in `1_generate_consensus_sequences_single-core.sh`.
 
-The fork also adds one option, which is not a fix: `split_phased_read_pairs` in `config.txt` (default `"no"`, as upstream). With `"yes"`, `3a_prepare_phasing_script.R` writes paired-end phased reads as `SAMPLE_to_REF_R1.fastq.gz` and `SAMPLE_to_REF_R2.fastq.gz`, which Captus can read. With `"no"`, it writes one interleaved `SAMPLE_to_REF.fastq` per reference, as upstream.
+This fork also adds one option, which is not a fix: `split_phased_read_pairs` in `config.txt` (default `"no"`, which keeps the behaviour of the original HybPhaser). With `"yes"`, `3a_prepare_phasing_script.R` writes paired-end phased reads as `SAMPLE_to_REF_R1.fastq.gz` and `SAMPLE_to_REF_R2.fastq.gz`, which Captus can read. With `"no"`, it writes one interleaved `SAMPLE_to_REF.fastq` per reference, as the original HybPhaser does.
 
 ## Details
 
@@ -51,7 +51,7 @@ seq <- gsub("N|n|[?]|-","",fasta[[1]])
 c(round(str_length(seq),0),(str_count(seq,"[RYKMSWrykmsw]") + str_count(seq,"[BDHVbdhv]")*2) )
 ```
 
-**Check.** A 29-base sequence with 10 Ns, one W, one R and one B should give 19 bases and 4 SNPs. Upstream gives 29 bases and 6 SNPs; the fork gives 19 and 4.
+**Check.** A 29-base sequence with 10 Ns, one W, one R and one B should give 19 bases and 4 SNPs. The original HybPhaser gives 29 bases and 6 SNPs; this fork gives 19 and 4.
 
 ### 2. Per-sample outliers kept (`1b_assess_dataset.R`)
 
@@ -76,7 +76,7 @@ tab_snps_cl2b[which(rownames(tab_snps_cl2a) %in% names(outlier_loci_i)),i] <- NA
 
 Because outliers are now NA, two lines in the summary were adjusted so each outlier counts once: `nloci` no longer subtracts the outliers a second time, and the allele divergence denominator leaves out the length of outlier loci.
 
-**Check.** With upstream, outliers were still in the cleaned table. With the fork, none were, in both normal and `-i` mode.
+**Check.** With the original HybPhaser, outliers were still in the cleaned table. With this fork, none were, in both normal and `-i` mode.
 
 ### 3. Mixed sequences in `loci_contigs` (`1c_generate_sequence_lists.R`)
 
@@ -92,7 +92,7 @@ So only the third file was unwrapped. Later, sequences are removed by deleting a
 
 **Effect.** Corrupted `loci_contigs` files in normal mode whenever sequences were removed from them: samples below a missing-data threshold, per-sample outliers, or samples in `01_data` that are not in the namelist. `loci_consensus` and `-i` mode were not affected.
 
-**Check.** On the test data, upstream wrote 12 corrupted sequences in `loci_contigs`; the fork wrote none.
+**Check.** On the test data, the original HybPhaser wrote 12 corrupted sequences in `loci_contigs`; this fork wrote none.
 
 ### 4. Single-outlier samples kept in locus lists (`1c_generate_sequence_lists.R`)
 
@@ -112,7 +112,7 @@ if(length(samples_with_locus_outlier) >0 ){
 
 **Effect.** Samples with a single outlier kept it in the locus lists, and (through fix 2) in the per-sample lists.
 
-**Check.** With upstream, single-outlier samples stayed in the locus lists (4 cases on the test data in `-i` mode). With the fork, none did.
+**Check.** With the original HybPhaser, single-outlier samples stayed in the locus lists (4 cases on the test data in `-i` mode). With this fork, none did.
 
 ### 5. Files of removed samples left behind (`1c_generate_sequence_lists.R`)
 
@@ -139,7 +139,7 @@ gsub("(_intronerated)?_contigs?.fasta$","",basename(sample_files_contig))
 
 **Effect.** On macOS or Windows, `1c` stopped with `cannot open file '..._contig.fasta'` whenever sequences had to be removed.
 
-**Check.** The non-Linux path was run on Linux by overriding `Sys.info()`. Upstream stopped with that error. The fork gave the same files as the Linux path, in both modes.
+**Check.** The non-Linux path was run on Linux by overriding `Sys.info()`. The original HybPhaser stopped with that error. This fork gave the same files as the Linux path, in both modes.
 
 ### 7. Silent empty output when a tool does not run (`1_generate_consensus_sequences.sh`)
 
@@ -149,7 +149,7 @@ gsub("(_intronerated)?_contigs?.fasta$","",basename(sample_files_contig))
 
 **Change.** The script now checks at the start that the mapper (bwa, or `bbmap.sh` with `-b`), samtools and bcftools are in the PATH and that samtools and bcftools run. If not, it stops with `ERROR: bcftools is in PATH but does not run:` (or `not found in PATH`) and the tool's own error.
 
-**Check.** The broken bcftools and a missing bwa were both caught. With working tools, all 13 consensus files were made, and the BBMap path (`-b yes`) gave the same output as upstream.
+**Check.** The broken bcftools and a missing bwa were both caught. With working tools, all 13 consensus files were made, and the BBMap path (`-b yes`) gave the same output as the original HybPhaser.
 
 ### 8. No locus names in intronerated sequences (`1_generate_consensus_sequences.sh`)
 
@@ -179,7 +179,7 @@ sed -i "/-$GENE\$/! s/^\(>.*\)$/\1-$GENE/" $f
 
 **Change.** Each sample gets its own index folder, `<path_to_phasing_folder>/bbsplit_index/<sample>`, which is deleted after that sample's run (` path=... && rm -r ...`).
 
-**Check.** Phasing ran with BBMap 38.96, 39.01 and 40.07, and each sample's index folder was deleted (the empty `bbsplit_index` folder stays). Upstream ran with 38.96 and 39.01 and stopped with 40.07.
+**Check.** Phasing ran with BBMap 38.96, 39.01, 39.26 and 40.07, and each sample's index folder was deleted (the empty `bbsplit_index` folder stays). The original HybPhaser ran with 38.96 and 39.01 and stopped with 40.07.
 
 ## Not changed
 
@@ -200,6 +200,6 @@ The tests used HybPiper's test dataset (13 loci). Synthetic 1:1 hybrids were mad
 - **Phasing:** clade association recovered both parents of each hybrid. 92.4% of phased reads came from the correct parent. Phased CDS consensus sequences were within 0.01–0.11% of the true parent (0.54% for one).
 - **Speed:** assigning reads takes about as long as `bwa mem` alone (48 s against 50 s on 360,000 read pairs).
 - **End to end:** Parts 1–4 ran from the files in this repository, in normal and `-i` mode, on Captus and HybPiper input.
-- **README walkthrough:** every command of the walkthrough was run as written, in a new environment made with the README's `conda create` command, from raw reads to the merged sequence lists. The hybrids had 100% locus heterozygosity and 2.9–6.4% allele divergence (non-hybrids 54–85% and 1.0–2.7%). Clade association assigned the phased hybrid's reads 43% and 44% to its two true parents, and 97.2% and 94.0% of its phased reads came from the correct parent. Exon mode, an optimized subset and the parallel conversion were also checked.
+- **README walkthrough:** on 22 December 2026, every command of the walkthrough was run as written, in a new environment made with the README's `conda create` command (Captus 1.6.6, BBMap 39.26), from raw reads to the merged sequence lists. It was run again with BBMap 39.01, with nearly the same results. The hybrids had 100% locus heterozygosity and 2.9–6.3% allele divergence (non-hybrids 54–85% and 1.0–2.7%). Clade association assigned the phased hybrid's reads 43% and 44% to its two true parents, and 97.1% and 94.0% of its phased reads came from the correct parent. Exon mode, an optimized subset and the parallel conversion were also checked.
 
 These tests are best cases: few loci, equal parental dosage, and the true parents as phasing references.

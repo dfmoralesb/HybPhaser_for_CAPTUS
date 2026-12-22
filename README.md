@@ -1,13 +1,15 @@
 # HybPhaser for Captus
 
-This fork of [HybPhaser](https://github.com/LarsNauheimer/HybPhaser) detects and phases hybrids from [Captus](https://github.com/edgardomortiz/Captus) output, as well as from [HybPiper](https://github.com/mossmatters/HybPiper) output. It adds:
+This fork of [HybPhaser](https://github.com/LarsNauheimer/HybPhaser) detects and phases hybrids from [Captus](https://github.com/edgardomortiz/Captus) output, as well as from [HybPiper](https://github.com/mossmatters/HybPiper) output. In this README and in FIXES.md, "the original HybPhaser" means HybPhaser 2.1 in the [LarsNauheimer/HybPhaser](https://github.com/LarsNauheimer/HybPhaser) repository (commit `e3961b1`), from which this fork was made.
+
+This fork adds:
 
 - `captus_to_hybphaser.py`, which writes Captus output in the HybPiper layout that HybPhaser reads. HybPhaser's own logic is unchanged.
-- Fixes to bugs in HybPhaser. Most of them also affect HybPiper users. See [FIXES.md](FIXES.md).
+- Fixes to bugs in the original HybPhaser. Most of them also affect HybPiper users. See [FIXES.md](FIXES.md).
 - A config option, `split_phased_read_pairs`, so phased reads can go back through Captus.
 
 > [!IMPORTANT]
-> SNP proportions and allele divergence from this fork are about 15% lower than from upstream HybPhaser on the same data, because upstream counted each W (A/T) site three times. Do not compare values or thresholds from the two versions directly. See [FIXES.md](FIXES.md#1-snp-counting-1a_count_snpsr).
+> **SNP values from this fork are lower than from the original HybPhaser.** The original HybPhaser has a bug in `1a_count_snps.R`: it counts each W (the ambiguity code for A or T) as three SNPs instead of one. This fork fixes the bug. For the same data, SNP proportions are therefore lower (by 14–17% on our test data), and so is allele divergence (by 12–19% per sample). Locus heterozygosity does not change. Do not compare these values, or thresholds chosen from them, between results of the two versions. On 22 December 2026, the bug was still in the latest version of the original HybPhaser (commit `e3961b1`). See [fix 1 in FIXES.md](FIXES.md#1-snp-counting-1a_count_snpsr).
 
 HybPiper users can use this fork as before: give the HybPiper folder to `1_generate_consensus_sequences.sh` with `-p` and skip the Captus and converter steps below. The original HybPhaser README, which explains each part in detail, is [further below](#hybphaser).
 
@@ -15,21 +17,8 @@ HybPiper users can use this fork as before: give the HybPiper folder to `1_gener
 
 ## Overview
 
-```mermaid
-flowchart TD
-    A[Raw reads] --> B["Captus: clean, assemble, extract"]
-    B --> C["captus_to_hybphaser.py"]
-    C --> D["Part 1: consensus sequences, SNP assessment, sequence lists"]
-    D --> E["Part 2: clade association"]
-    E --> F["Part 3: phasing"]
-    B -. clean reads .-> F
-    F -- phased reads --> G["Captus: assemble, extract"]
-    G --> H["captus_to_hybphaser.py"]
-    H --> I["Part 1 for the phased samples"]
-    D --> J["Part 4: merge sequence lists"]
-    I --> J
-    J --> K["Alignment and phylogenetic analyses"]
-```
+<!-- Figure source: img/captus_workflow.dot (Graphviz). The command to redraw it is at the top of that file. -->
+![Workflow. Raw reads go through Captus (clean, assemble, extract) and the converter into HybPhaser Parts 1, 2 and 3. Part 3 phases the clean reads; the phased reads go through Captus (assemble, extract), the converter and Part 1 again. Part 4 merges the sequence lists of the normal and phased samples for alignment and phylogenetic analyses.](img/captus_workflow.png)
 
 Captus assembles all reads of a sample together, while HybPiper sorts reads into loci first. HybPhaser needs reads sorted by locus, so the converter maps each sample's reads to the sequences Captus extracted and sorts them by locus. Everything after the converter is HybPhaser as usual.
 
@@ -47,22 +36,24 @@ The commands below use `$HP` for this folder. Set it again in each new terminal.
 Make one conda environment for Captus, the converter and HybPhaser, and activate it:
 
 ```bash
-conda create -n hybphaser_captus -c conda-forge -c bioconda captus=1.6.6 bbmap=39.01 salmon=1.10.3 bwa samtools "bcftools>=1.20" r-base r-ape r-seqinr r-stringr
+conda create -n hybphaser_captus -c bioconda -c conda-forge captus bbmap=39.26 salmon=1.10.3 mafft=7.526 bwa samtools "bcftools>=1.20" r-base r-ape r-seqinr r-stringr
 conda activate hybphaser_captus
 ```
 
-The version pins matter:
+About the versions:
 
-- `bbmap=39.01`: `captus_assembly clean` fails with BBMap 40.07 (BBDuk rejects an argument Captus passes). With BBMap 40.05, BBSplit sometimes stalled while building its index (4 of 12 runs; none of 16 with 39.01).
-- `salmon=1.10.3`: Captus 1.6.6 cannot run salmon 2, so it skips contig depth estimation without stopping. The assemblies then change. Captus from GitHub has a fix for this.
-- `"bcftools>=1.20"`: without it, conda installed bcftools 1.5, which does not run (missing `libcrypto.so.1.0.0`).
+- `captus` has no version, so conda installs the latest Captus release. This fork was tested with Captus 1.6.6. After updating Captus, check the converter's summary line for each sample.
+- `bbmap=39.26 salmon=1.10.3 mafft=7.526` are the versions the [Captus README](https://github.com/edgardomortiz/Captus#installation) recommends. If Captus recommends other versions later, use those. MAFFT is only used by `captus_assembly align`, which this workflow does not need.
+- Do not use BBMap 40: `captus_assembly clean` fails with BBMap 40.07, and with BBMap 40.05, BBSplit sometimes stalled while building its index (in 4 of 12 runs, against none of 16 with BBMap 39.26).
+- Captus 1.6.6 cannot use salmon 2: `assemble` then skips contig depth estimation without stopping, and the assemblies change. Captus has fixed this on GitHub, but on 22 December 2026 the fix was not yet in a release. This fork never runs salmon itself, and it was also tested with Captus from GitHub and salmon 2.14.0, so salmon 2 can be used once a Captus release supports it.
+- `"bcftools>=1.20"` is for HybPhaser: without it, conda installed bcftools 1.5, which does not run (missing `libcrypto.so.1.0.0`).
 
-The shell scripts need GNU `sed` and bash 4.3 or later, as in upstream HybPhaser, so run them on Linux. The R scripts and the converter (Python 3.6 or later) should also work on macOS, but everything was tested on Linux only (the macOS code in `1c` was tested by simulating macOS).
+The shell scripts need GNU `sed` and bash 4.3 or later, as in the original HybPhaser, so run them on Linux. The R scripts and the converter (Python 3.6 or later) should also work on macOS, but everything was tested on Linux only (the macOS code in `1c` was tested by simulating macOS).
 
 <details>
 <summary>Tested versions</summary>
 
-The walkthrough below was run as written, on the HybPiper test dataset, in an environment made with the command above. It installed Captus 1.6.6, BBMap 39.01, salmon 1.10.3, MEGAHIT 1.2.10, FastQC 0.13.0, bwa 0.7.19, samtools 1.24, bcftools 1.25, R 4.4.1 (ape 5.8-1, seqinr 4.2-44, stringr 1.6.0), Java 23.0.1 and Python 3.14.8.
+The walkthrough below was run as written on 22 December 2026, on the HybPiper test dataset, in an environment made with the command above. It installed Captus 1.6.6, BBMap 39.26, salmon 1.10.3, MAFFT 7.526, MEGAHIT 1.2.10, FastQC 0.13.0, bwa 0.7.19, samtools 1.24, bcftools 1.25, R 4.4.1 (ape 5.8-1, seqinr 4.2-44, stringr 1.6.0), Java 23.0.1 and Python 3.14.8. It was also run with BBMap 39.01 in place of 39.26, with nearly the same results.
 
 Earlier tests also used Captus from GitHub (commit `76e6c07`, which reports `v1.6.6b`) with salmon 2.14.0; BBMap 38.96 and 40.07 for HybPhaser; samtools and bcftools 1.25; R 4.5.3; and Python 3.14.
 
@@ -215,7 +206,7 @@ split_phased_read_pairs = "yes"
 
 - `ID_read_pair1` and `ID_read_pair2` are the endings of the cleaned read files. Captus keeps the names of the raw read files, so use the same endings as in `raw_reads/`. These two lines appear in both the Part 2 and the Part 3 sections of `config.txt`; the Part 3 values are the ones used.
 - `split_phased_read_pairs = "yes"` writes the phased reads as `_R1` and `_R2` files, which Captus needs.
-- `reference_sequence_folder`: each reference must keep all its loci. A reference that lacks a locus gets none of that locus's reads, so they all go to the other parent. In a test, removing two outlier loci from one parent's reference left only 76% correct reads in the other parent's file, against 94% with complete references. The sequence lists from step 3 with the default settings are complete. Do not use a subset made with `remove_outlier_loci_for_each_sample = "yes"`, or one with loci removed for all samples. With the fixes in this fork, per-sample outliers are also removed in `-i` mode and for samples with a single outlier, so this happens more often than with upstream HybPhaser.
+- `reference_sequence_folder`: each reference must keep all its loci. A reference that lacks a locus gets none of that locus's reads, so they all go to the other parent. In a test, removing two outlier loci from one parent's reference left only 76% correct reads in the other parent's file, against 94% with complete references. The sequence lists from step 3 with the default settings are complete. Do not use a subset made with `remove_outlier_loci_for_each_sample = "yes"`, or one with loci removed for all samples. With the fixes in this fork, per-sample outliers are also removed in `-i` mode and for samples with a single outlier, so this happens more often than with the original HybPhaser.
 
 Then run:
 
@@ -333,11 +324,11 @@ Using all copies matters. When the two parental alleles of a hybrid are assemble
 
 ## Troubleshooting
 
-**`captus_assembly clean` stops with `FileNotFoundError: ... .stdout1.log`.** BBDuk from BBMap 40.07 rejects an argument Captus passes. Install BBMap 39.01 (`conda install -n hybphaser_captus -c conda-forge -c bioconda bbmap=39.01`).
+**`captus_assembly clean` stops with `FileNotFoundError: ... .stdout1.log`.** BBDuk from BBMap 40.07 rejects an argument Captus passes. Install BBMap 39.26 (`conda install -n hybphaser_captus -c bioconda -c conda-forge bbmap=39.26`).
 
-**`captus_assembly clean` ends with `KeyError: 'after'` while generating the QC report.** FastQC is missing, and Falco 2 failed in its place. The cleaned reads are complete, so you can go on. To get the report, install FastQC (`conda install -n hybphaser_captus -c conda-forge -c bioconda fastqc`).
+**`captus_assembly clean` ends with `KeyError: 'after'` while generating the QC report.** FastQC is missing, and Falco 2 failed in its place. The cleaned reads are complete, so you can go on. To get the report, install FastQC (`conda install -n hybphaser_captus -c bioconda -c conda-forge fastqc`).
 
-**The `assemble` log says `FAILED depth estimation (Salmon output not found)` for every sample.** Captus 1.6.6 cannot run salmon 2. It goes on without depth estimation, which changes the assemblies. Install salmon 1.10.3 (`conda install -n hybphaser_captus -c conda-forge -c bioconda salmon=1.10.3`) and run `assemble` again with `--overwrite`, or use Captus from GitHub.
+**The `assemble` log says `FAILED depth estimation (Salmon output not found)` for every sample.** Captus 1.6.6 cannot run salmon 2. It goes on without depth estimation, which changes the assemblies. Install salmon 1.10.3 (`conda install -n hybphaser_captus -c bioconda -c conda-forge salmon=1.10.3`) and run `assemble` again with `--overwrite`, or use Captus from GitHub.
 
 **The converter says `SKIPPED, no SAMPLE_R1 reads in 01_clean_reads`.** No read file for that sample matches `SAMPLE_R1.` or `SAMPLE_R1_` in the `-r` folder. Check that `-r` is the folder Captus assembled from and that the sample names match.
 
@@ -347,11 +338,11 @@ Using all copies matters. When the two parental alleles of a hybrid are assemble
 
 **`1_generate_consensus_sequences.sh` says `!!! Could not find HybPiper output files for SAMPLE`.** `-p` must be the converter's output folder, and the names in `-n` must be folders in it.
 
-**`1_generate_consensus_sequences.sh` stops with `ERROR: bcftools is in PATH but does not run`.** Usually bcftools 1.5 from conda. Install a recent one: `conda install -n hybphaser_captus -c conda-forge -c bioconda "bcftools>=1.20"`.
+**`1_generate_consensus_sequences.sh` stops with `ERROR: bcftools is in PATH but does not run`.** Usually bcftools 1.5 from conda. Install a recent one: `conda install -n hybphaser_captus -c bioconda -c conda-forge "bcftools>=1.20"`.
 
 **`-b` in `1_generate_consensus_sequences.sh` takes a value.** `-b -s NAME` uses `-s` as the value of `-b`, and the sample is lost. Use `-b yes`.
 
-**BBSplit stops at `Indexing threads started for block 0-1` and never goes on.** This happened at random with BBMap 40.05. Stop it, install BBMap 39.01 (see the first item above), and run the script again.
+**BBSplit stops at `Indexing threads started for block 0-1` and never goes on.** This happened at random with BBMap 40.05. Stop it, install BBMap 39.26 (see the first item above), and run the script again.
 
 **`07_phasing/run_bbsplit4phasing.sh` contains `in=NA`.** The read files were not found: `ID_read_pair1` and `ID_read_pair2` in the Part 3 section of `config.txt` must match the endings of the files in `path_to_read_files_phasing`.
 
@@ -361,7 +352,7 @@ Using all copies matters. When the two parental alleles of a hybrid are assemble
 
 ## Fixes and tests
 
-This fork fixes ten problems in HybPhaser 2.1 (upstream commit `e3961b1`). In short:
+This fork fixes ten problems in the original HybPhaser. In short:
 
 - SNP counting (`1a`): Ns were counted as sequence and each W site was counted three times.
 - Outlier removal (`1b`, `1c`): per-sample outlier loci stayed in the tables, statistics and sequence lists.
@@ -369,7 +360,7 @@ This fork fixes ten problems in HybPhaser 2.1 (upstream commit `e3961b1`). In sh
 - Consensus sequences (`1_generate_consensus_sequences.sh`): a tool that does not run gave empty files without any message, and `-i` sequences had no locus names. The single-core version did not run at all.
 - Phasing (`3a`): one BBSplit index was shared by all samples, which fails with BBMap 40.07.
 
-[FIXES.md](FIXES.md) describes each fix in detail: the problem, its effect, the code change, how it was checked and who is affected. It also lists what was left unchanged and the tests of the converter and of the whole workflow.
+[FIXES.md](FIXES.md) describes each fix in detail: the problem, its effect, the code change, how it was checked and what is affected. It also lists what was left unchanged and the tests of the converter and of the whole workflow.
 
 ## Citation
 
