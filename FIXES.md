@@ -11,7 +11,7 @@ grep -n "FIX (captus adaptation)" *.R *.sh
 
 Each problem below was reproduced with the unmodified scripts of the original HybPhaser and checked as fixed on the same input. Most of them also affect HybPiper input, so they matter for HybPiper users too.
 
-**Results change.** Because of fix 1, SNP proportions from this fork are lower than from the original HybPhaser for the same data (by 14–17% on the test data, see [Tests](#tests)), and so is allele divergence (by 11–19% per sample). Locus heterozygosity does not change. Values, and thresholds chosen from them, cannot be compared directly between results of the two versions.
+**Results change.** Because of fix 1, SNP proportions from this fork are lower than from the original HybPhaser for the same data (by 14–17% on the test data, see [Tests](#tests)), and so is allele divergence (by 11–19% per sample). Locus heterozygosity does not change, unless loci are removed as paralogs because of their SNP proportions (see [fix 1](#1-snp-counting-1a_count_snpsr)). Values, and thresholds chosen from them, cannot be compared directly between results of the two versions.
 
 ## Summary
 
@@ -39,6 +39,27 @@ This fork also adds one option, which is not a fix: `split_phased_read_pairs` in
 **Problem.** `read.fasta()` from seqinr returns sequences in lower case. So `gsub("N", ...)` never matched, and Ns were counted as sequence length. Also, lower-case `w` was in both groups of ambiguity codes, so each W (A/T) site counted 1 + 2 = 3 times instead of once.
 
 **Effect.** SNP proportions were too high because of W. On the test data (see [Tests](#tests)), the fix lowered SNP proportions over all samples and loci by 14–17%, and allele divergence by 11–19% per sample, in normal and `-i` mode, on Captus and on HybPiper input. Counting Ns as sequence had the opposite effect (proportions too low), but changed values by less than 1% on the test data.
+
+**Size of the error.** The original count is the correct count plus 2 for each W site. So the error grows with the share of W among the heterozygous sites, and it differs among samples and loci.
+
+**Steps affected.** Steps of the original HybPhaser and the effect of counting each W three times:
+
+| Step | Uses the SNP count | Effect |
+|---|---|---|
+| Consensus sequences (`1_generate_consensus_sequences.sh`) | No | None |
+| SNP proportions in `0_Table_SNPs.csv` (`1b`) | Yes | Too high |
+| Missing-data filters (`1b`) | No | None |
+| Paralog removal with a number in `remove_loci_for_all_samples_with_more_than_this_mean_proportion_of_SNPs` (`1b`) | Yes | Loci whose correct mean is below the threshold can be removed |
+| Paralog removal with `"outliers"`, and `remove_outlier_loci_for_each_sample` (`1b`) | Yes | The threshold is relative to the other loci (1.5 × IQR above the third quartile), so results change only where the share of W sites differs among loci |
+| Locus heterozygosity (`1b`) | Only whether it is 0 | None, except through the loci removed by paralog removal |
+| Allele divergence, and the plots `3_LH_vs_AD` and `3_varLH_vs_AD` (`1b`) | Yes | Too high |
+| Columns "loci with >0.5%, >1% and >2% SNPs" in `4_Summary_table.csv` (`1b`) | Yes | Can be too high |
+| Sequence lists (`1c`) | No | Only through the loci removed by paralog removal in `1b`; the sequences themselves do not change |
+| Clade association (`2a`, `2b`) | No | Only through the sequence lists from `1c` used as references |
+| Phasing (`3a`, `3b`) | No | Only through the sequence lists from `1c` used as references |
+| Merging sequence lists (`4`) | No | Only through the sequence lists from `1c` that are merged |
+
+With the default settings, which remove no paralogs (`remove_loci_for_all_samples_with_more_than_this_mean_proportion_of_SNPs = "none"` and `remove_outlier_loci_for_each_sample = "no"`), only the SNP proportions, allele divergence, the ">0.5%, >1% and >2%" columns and the two plots change. The sequence lists and Parts 2–4 do not.
 
 **Change.**
 
